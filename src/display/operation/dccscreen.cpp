@@ -471,6 +471,16 @@ QString DccScreen::wallpaper() const
     return d_ptrDccScreen->monitor()->wallpaper();
 }
 
+QString DccScreen::manufacturer() const
+{
+    return d_ptrDccScreen->monitor()->manufacturer();
+}
+
+QString DccScreen::model() const
+{
+    return d_ptrDccScreen->monitor()->model();
+}
+
 QString DccScreen::mirroringState() const
 {
     auto *worker = d_ptrDccScreen->worker();

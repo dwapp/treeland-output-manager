@@ -56,12 +56,10 @@ public:
     }
     inline const QString manufacturer() const
     {
-        Q_ASSERT(!m_manufacturer.isEmpty());
         return m_manufacturer;
     }
     inline const QString model() const
     {
-        Q_ASSERT(!m_model.isEmpty());
         return m_model;
     }
     inline bool canBrightness() const { return m_canBrightness; }

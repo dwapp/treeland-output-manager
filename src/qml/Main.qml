@@ -6,18 +6,54 @@ import QtQuick.Layouts
 
 ApplicationWindow {
     id: root
-    width: 520
-    height: 680
+    width: 440
+    height: 620
+    minimumWidth: 360
+    minimumHeight: 520
     visible: true
-    title: qsTr("Display Settings")
+    title: qsTr("Display")
+    flags: Qt.Window | Qt.FramelessWindowHint
+    color: palette.window
 
     // 当前选中的物理屏幕（来自 display.screens，含禁用/被镜像的屏）。
     property var currentScreen: null
     property real worldScale: 0.1
 
-    // Switch 等控件自身有 `display` 属性（AbstractButton 的图标枚举），会把
-    // context property `display` 遮拦掉；这里给它取个别名，供控件内部使用。
+    // Switch/MenuItem 等 AbstractButton 自带 `display` 枚举属性，会把
+    // context property `display` 遮拦掉；取个别名供控件内部使用。
     property var displayModule: display
+
+    property bool compact: root.width < 420
+    property real pageMargin: 20
+    property real contentMaxWidth: 560
+
+    // 强调色（原界面粉色主色）。
+    readonly property color accent: "#ff5d8f"
+
+    // ---- 派生状态 ----
+    function isConnected() { return displayModule.screens.length > 0 }
+    function enabledCount() {
+        var n = 0
+        for (var i = 0; i < displayModule.screens.length; i++)
+            if (displayModule.screens[i].enable) n++
+        return n
+    }
+    function monitorTitle() {
+        if (!currentScreen) return "—"
+        var m = currentScreen.model || ""
+        var v = currentScreen.manufacturer || ""
+        if (m && v) return v + " " + m
+        return m || v || currentScreen.name
+    }
+    function summaryText() {
+        if (!currentScreen) return "—"
+        var r = currentScreen.currentResolution
+        var parts = [ currentScreen.name ]
+        if (r.width > 0 && r.height > 0) parts.push(r.width + "×" + r.height)
+        if (currentScreen.currentRate > 0) parts.push((Math.round(currentScreen.currentRate * 10) / 10) + " Hz")
+        parts.push(Math.round(currentScreen.scale * 100) + "%")
+        return parts.join(" · ")
+    }
 
     // ---- 数据模型辅助函数 ----
     function resolutionModel() {
@@ -84,39 +120,33 @@ ApplicationWindow {
         return -1
     }
 
-    // ---- 逐屏镜像（COSMIC 模型） ----
-    // 每个可选目标屏提供两项：让它镜像我（Project to）/ 我镜像它（Mirror）。
-    function mirrorModel() {
-        var model = [ { "text": qsTr("Do not mirror"), "value": "none", "peer": "" } ]
-        if (!currentScreen) return model
-        for (var i = 0; i < display.screens.length; i++) {
-            var s = display.screens[i]
-            if (s === currentScreen || !s.enable) continue
-            model.push({ "text": qsTr("Project to %1").arg(s.name), "value": "project", "peer": s.name })
-            model.push({ "text": qsTr("Mirror %1").arg(s.name), "value": "mirror", "peer": s.name })
+    // ---- 多屏模式（映射到 COSMIC 逐屏原语） ----
+    // 扩展 = 解除镜像；镜像 = 镜到主屏；仅此屏幕 = 禁用其它屏。
+    function multiModeModel() {
+        var m = [ { "text": qsTr("Extend"), "value": "extend" } ]
+        if (displayModule.screens.length > 1) {
+            m.push({ "text": qsTr("Mirror"), "value": "mirror" })
+            m.push({ "text": qsTr("This screen only"), "value": "single" })
         }
-        return model
+        return m
     }
-    function indexOfMirror(model) {
+    function multiModeIndex() {
         if (!currentScreen) return 0
-        if (currentScreen.mirroringState === "mirror") {
-            for (var i = 0; i < model.length; i++)
-                if (model[i].value === "mirror" && model[i].peer === currentScreen.mirroringPeer) return i
-        } else if (currentScreen.mirroringState === "project") {
-            for (var j = 0; j < model.length; j++)
-                if (model[j].value === "project" && model[j].peer === currentScreen.mirroringPeer) return j
-        }
+        if (currentScreen.mirroringState === "mirror" || currentScreen.mirroringState === "project")
+            return 1
+        if (displayModule.screens.length > 1 && enabledCount() === 1 && currentScreen.enable)
+            return 2
         return 0
     }
-    function isMirrored() {
-        return currentScreen && currentScreen.mirroringState === "mirror"
+    function primaryName() {
+        return displayModule.primaryScreen ? displayModule.primaryScreen.name : ""
     }
 
-    // 布局画布：把虚拟屏幕坐标缩放到画布坐标系。
+    // ---- 布局画布坐标换算 ----
     function layoutBounds() {
         var minX = 0, minY = 0, maxX = 0, maxY = 0
-        for (var i = 0; i < display.virtualScreens.length; i++) {
-            var s = display.virtualScreens[i]
+        for (var i = 0; i < displayModule.virtualScreens.length; i++) {
+            var s = displayModule.virtualScreens[i]
             if (i === 0 || s.x < minX) minX = s.x
             if (i === 0 || s.y < minY) minY = s.y
             if (i === 0 || s.x + s.width > maxX) maxX = s.x + s.width
@@ -137,7 +167,6 @@ ApplicationWindow {
         var b = layoutBounds()
         return (s.y - b.minY) * worldScale
     }
-    // 虚拟屏（可能折叠了镜像组）是否包含某个物理屏。
     function virtualContainsScreen(vscreen, cs) {
         if (!vscreen || !cs) return false
         if (vscreen.name === cs.name) return true
@@ -158,248 +187,335 @@ ApplicationWindow {
         }
     }
 
+    // ---- 可复用：44px 设置行 ----
+    component FieldRow: RowLayout {
+        required property string label
+        default property alias control: right.data
+        spacing: 12
+        Layout.fillWidth: true
+        implicitHeight: 44
+
+        Text {
+            text: label
+            color: palette.text
+            font.pixelSize: 14
+            Layout.fillWidth: true
+            Layout.leftMargin: root.pageMargin
+            elide: Text.ElideRight
+        }
+        RowLayout {
+            id: right
+            Layout.rightMargin: root.pageMargin
+            spacing: 8
+        }
+    }
+
+    component Divider: Rectangle {
+        Layout.fillWidth: true
+        implicitHeight: 1
+        color: palette.mid
+        opacity: 0.35
+        Layout.leftMargin: root.pageMargin
+        Layout.rightMargin: root.pageMargin
+    }
+
     ColumnLayout {
         anchors.fill: parent
-        anchors.margins: 16
-        spacing: 12
+        spacing: 0
 
-        // ---- 多屏布局 ----
-        Item {
+        // ================= 顶部标题栏 =================
+        Rectangle {
+            id: header
             Layout.fillWidth: true
-            Layout.preferredHeight: 180
-            visible: display.virtualScreens.length > 1
+            implicitHeight: 44
+            color: "transparent"
 
-            Rectangle {
-                id: canvas
+            MouseArea {
                 anchors.fill: parent
-                color: palette.base
-                radius: 8
-                border.color: palette.mid
-                border.width: 1
+                acceptedButtons: Qt.LeftButton
+                onPressed: root.startSystemMove()
+            }
 
-                Repeater {
-                    id: monitorRepeater
-                    model: display.virtualScreens
-                    delegate: Item {
-                        id: screenItem
-                        // 属性名必须是 screen：DisplayModule::applySettings 通过
-                        // item->property("screen") 反查 DccScreen*。
-                        property var screen: modelData
-                        property bool hasMove: false
-                        property bool isActive: root.virtualContainsScreen(screen, root.currentScreen)
+            RowLayout {
+                anchors.fill: parent
+                anchors.leftMargin: root.pageMargin
+                anchors.rightMargin: root.pageMargin
+                spacing: 8
 
-                        width: screen.width * root.worldScale
-                        height: screen.height * root.worldScale
-                        x: root.screenX(screen)
-                        y: root.screenY(screen)
-
-                        Rectangle {
-                            anchors.fill: parent
-                            radius: 8
-                            color: "transparent"
-                            border.color: screenItem.isActive ? palette.highlight : palette.mid
-                            border.width: screenItem.isActive ? 2 : 1
-                            Image {
-                                anchors.fill: parent
-                                anchors.margins: 2
-                                source: screen.wallpaper.length > 0 ? "file://" + screen.wallpaper : ""
-                                fillMode: Image.PreserveAspectCrop
-                                asynchronous: true
-                                visible: status === Image.Ready
-                                mipmap: true
-                            }
-                        }
-                        Text {
-                            anchors.centerIn: parent
-                            text: screen.name
-                            color: "white"
-                            font.pixelSize: 14
-                            style: Text.Outline
-                            styleColor: "#60000000"
-                        }
-                        Rectangle {
-                            visible: display.primaryScreen && screen.name === display.primaryScreen.name
-                            anchors.bottom: parent.bottom
-                            anchors.right: parent.right
-                            anchors.margins: 4
-                            width: 10; height: 10; radius: 5
-                            color: palette.highlight
-                        }
-                        MouseArea {
-                            anchors.fill: parent
-                            drag.target: parent
-                            onPressed: {
-                                screenItem.hasMove = false
-                                root.worldScale = root.layoutScale(canvas.width, canvas.height)
-                                root.currentScreen = screen
-                            }
-                            onPositionChanged: {
-                                screenItem.hasMove = true
-                                if (display.virtualScreens.length < 2) return
-                                var items = []
-                                for (var i = 0; i < monitorRepeater.count; i++)
-                                    items.push(monitorRepeater.itemAt(i))
-                                display.adsorptionScreen(items, screenItem, root.worldScale)
-                            }
-                            onReleased: {
-                                if (display.virtualScreens.length < 2) return
-                                // 未拖拽视为点击选中，不触发布局应用
-                                if (!screenItem.hasMove) {
-                                    root.currentScreen = screen
-                                    return
-                                }
-                                var items = []
-                                for (var i = 0; i < monitorRepeater.count; i++)
-                                    items.push(monitorRepeater.itemAt(i))
-                                display.executemultiScreenAlgo(items, screenItem, root.worldScale)
-                                display.applySettings(items, root.worldScale)
-                            }
-                        }
+                Image {
+                    source: "qrc:/icons/deepin/builtin/icons/dcc_nav_display_42px.svg"
+                    sourceSize: Qt.size(22, 22)
+                    Layout.preferredWidth: 22
+                    Layout.preferredHeight: 22
+                    smooth: true
+                }
+                Text {
+                    text: qsTr("Display")
+                    font.pixelSize: 15
+                    font.bold: true
+                    color: palette.text
+                    Layout.fillWidth: true
+                }
+                ToolButton {
+                    id: closeButton
+                    implicitWidth: 28
+                    implicitHeight: 28
+                    flat: true
+                    padding: 0
+                    onClicked: root.close()
+                    Accessible.name: qsTr("Close")
+                    contentItem: Text {
+                        text: "✕"
+                        font.pixelSize: 16
+                        color: palette.text
+                        horizontalAlignment: Text.AlignHCenter
+                        verticalAlignment: Text.AlignVCenter
                     }
                 }
             }
         }
 
-        // ---- 屏幕选择标签 ----
-        Flow {
-            Layout.fillWidth: true
-            visible: display.screens.length > 1
-            spacing: 4
-            Repeater {
-                model: display.screens
-                delegate: Rectangle {
-                    property var scr: modelData
-                    property bool isSelect: root.currentScreen && root.currentScreen.name === scr.name
-                    implicitWidth: nameLabel.implicitWidth + 20
-                    implicitHeight: 30
-                    radius: 8
-                    color: isSelect ? palette.mid : "transparent"
-                    opacity: scr.enable ? 1.0 : 0.5
-                    Text {
-                        id: nameLabel
-                        anchors.centerIn: parent
-                        text: scr.mirroringState === "mirror" ? scr.name + " ⟳" : scr.name
-                        color: isSelect ? palette.highlight : palette.text
-                    }
-                    MouseArea {
-                        anchors.fill: parent
-                        onClicked: root.currentScreen = scr
-                    }
-                }
-            }
-        }
-
+        // ================= 内容区 =================
         ScrollView {
+            id: scroll
             Layout.fillWidth: true
             Layout.fillHeight: true
             clip: true
+            contentWidth: availableWidth
 
-            ColumnLayout {
-                width: parent.width
-                spacing: 8
+            Item {
+                id: contentHost
+                width: Math.min(scroll.availableWidth, root.contentMaxWidth)
+                height: contentColumn.implicitHeight
+                x: (scroll.availableWidth - width) / 2
 
-                // ---- 主屏 ----
-                GroupBox {
-                    title: qsTr("Primary Screen")
-                    Layout.fillWidth: true
-                    visible: display.virtualScreens.length > 1
-                    RowLayout {
-                        anchors.fill: parent
-                        ComboBox {
-                            flat: true
-                            textRole: "name"
-                            model: display.virtualScreens
-                            currentIndex: {
-                                if (!display.primaryScreen) return -1
-                                for (var i = 0; i < model.length; i++)
-                                    if (model[i].name === display.primaryScreen.name) return i
-                                return -1
-                            }
-                            onActivated: {
-                                if (display.primaryScreen !== currentValue)
-                                    display.primaryScreen = currentValue
+                ColumnLayout {
+                    id: contentColumn
+                    width: parent.width
+                    spacing: 0
+
+                    // ===== 屏幕排列画布（标题栏正下方） =====
+                    Item {
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: 180
+                        visible: displayModule.virtualScreens.length > 1
+
+                        Rectangle {
+                            id: canvas
+                            anchors.fill: parent
+                            anchors.leftMargin: root.pageMargin
+                            anchors.rightMargin: root.pageMargin
+                            anchors.topMargin: 16
+                            anchors.bottomMargin: 8
+                            radius: 10
+                            color: palette.base
+                            border.color: palette.mid
+                            border.width: 1
+
+                            Repeater {
+                                id: monitorRepeater
+                                model: displayModule.virtualScreens
+                                delegate: Item {
+                                    id: screenItem
+                                    property var screen: modelData
+                                    property bool hasMove: false
+                                    property bool isActive: root.virtualContainsScreen(screen, root.currentScreen)
+
+                                    width: screen.width * root.worldScale
+                                    height: screen.height * root.worldScale
+                                    x: root.screenX(screen)
+                                    y: root.screenY(screen)
+
+                                    Rectangle {
+                                        anchors.fill: parent
+                                        radius: 8
+                                        color: "transparent"
+                                        border.color: screenItem.isActive ? root.accent : palette.mid
+                                        border.width: screenItem.isActive ? 2 : 1
+                                        Image {
+                                            anchors.fill: parent
+                                            anchors.margins: 2
+                                            source: screen.wallpaper.length > 0 ? "file://" + screen.wallpaper : ""
+                                            fillMode: Image.PreserveAspectCrop
+                                            asynchronous: true
+                                            visible: status === Image.Ready
+                                            mipmap: true
+                                        }
+                                    }
+                                    Text {
+                                        anchors.centerIn: parent
+                                        text: screen.name
+                                        color: "white"
+                                        font.pixelSize: 12
+                                        style: Text.Outline
+                                        styleColor: "#60000000"
+                                    }
+                                    // 主屏幕标签（替代无说明的圆点）
+                                    Rectangle {
+                                        visible: root.primaryName() === screen.name
+                                        anchors.bottom: parent.bottom
+                                        anchors.right: parent.right
+                                        anchors.margins: 4
+                                        radius: 4
+                                        color: root.accent
+                                        implicitWidth: primaryChip.implicitWidth + 10
+                                        implicitHeight: 16
+                                        Text {
+                                            id: primaryChip
+                                            anchors.centerIn: parent
+                                            text: qsTr("Primary")
+                                            font.pixelSize: 10
+                                            color: "white"
+                                        }
+                                    }
+                                    MouseArea {
+                                        anchors.fill: parent
+                                        drag.target: parent
+                                        cursorShape: Qt.OpenHandCursor
+                                        onPressed: {
+                                            screenItem.hasMove = false
+                                            root.worldScale = root.layoutScale(canvas.width, canvas.height)
+                                            root.currentScreen = screen
+                                        }
+                                        onPositionChanged: {
+                                            screenItem.hasMove = true
+                                            if (displayModule.virtualScreens.length < 2) return
+                                            var items = []
+                                            for (var i = 0; i < monitorRepeater.count; i++)
+                                                items.push(monitorRepeater.itemAt(i))
+                                            displayModule.adsorptionScreen(items, screenItem, root.worldScale)
+                                        }
+                                        onReleased: {
+                                            if (displayModule.virtualScreens.length < 2) return
+                                            if (!screenItem.hasMove) {
+                                                root.currentScreen = screen
+                                                return
+                                            }
+                                            var items = []
+                                            for (var i = 0; i < monitorRepeater.count; i++)
+                                                items.push(monitorRepeater.itemAt(i))
+                                            displayModule.executemultiScreenAlgo(items, screenItem, root.worldScale)
+                                            displayModule.applySettings(items, root.worldScale)
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
-                }
 
-                // ---- 当前屏参数 ----
-                GroupBox {
-                    title: currentScreen ? currentScreen.name : ""
-                    Layout.fillWidth: true
-                    ColumnLayout {
-                        anchors.fill: parent
-                        spacing: 8
-
-                        // 启用开关
-                        RowLayout {
+                    // ===== 画布下方：提示 + 识别屏幕 =====
+                    RowLayout {
+                        Layout.fillWidth: true
+                        Layout.leftMargin: root.pageMargin
+                        Layout.rightMargin: root.pageMargin
+                        Layout.topMargin: 4
+                        Layout.bottomMargin: 12
+                        visible: displayModule.virtualScreens.length > 1
+                        Text {
+                            text: qsTr("Drag to rearrange")
+                            font.pixelSize: 12
+                            color: palette.text
+                            opacity: 0.6
                             Layout.fillWidth: true
-                            Text {
-                                text: qsTr("Enable")
-                                color: palette.text
-                                Layout.fillWidth: true
+                        }
+                        Text {
+                            id: identifyButton
+                            text: qsTr("Identify")
+                            font.pixelSize: 13
+                            color: root.accent
+                            MouseArea {
+                                anchors.fill: parent
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: identifyDialog.open()
                             }
+                        }
+                    }
+
+                    // ===== 显示器摘要（替代 Connected 状态卡） =====
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        Layout.leftMargin: root.pageMargin
+                        Layout.rightMargin: root.pageMargin
+                        Layout.topMargin: 8
+                        Layout.bottomMargin: 16
+                        spacing: 4
+
+                        Text {
+                            text: monitorTitle()
+                            font.pixelSize: 16
+                            font.weight: Font.DemiBold
+                            color: palette.text
+                        }
+                        Text {
+                            text: summaryText()
+                            font.pixelSize: 12
+                            color: palette.text
+                            opacity: 0.6
+                        }
+                    }
+
+                    // ===== 设置列表（44px 行 + 分隔线） =====
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        spacing: 0
+
+                        FieldRow {
+                            label: qsTr("Enable")
                             Switch {
                                 id: enableSwitch
                                 checked: currentScreen ? currentScreen.enable : false
+                                Accessible.name: qsTr("Enable screen")
                                 onToggled: {
                                     if (!currentScreen)
                                         return
-                                    // 最后一块启用的屏幕不允许禁用（worker 也会再拒一次）。
                                     if (!checked) {
-                                        var enabledCount = 0
-                                        for (var i = 0; i < displayModule.screens.length; i++)
-                                            if (displayModule.screens[i].enable)
-                                                enabledCount++
-                                        if (enabledCount <= 1) {
+                                        if (enabledCount() <= 1) {
                                             checked = Qt.binding(function() { return currentScreen.enable })
                                             return
                                         }
                                     }
                                     displayModule.setScreenEnable(currentScreen, checked)
-                                    // 以模型为准重建绑定，避免失败时开关状态与模型脱节。
                                     checked = Qt.binding(function() { return currentScreen ? currentScreen.enable : false })
                                 }
                             }
                         }
+                        Divider { }
 
-                        // 镜像下拉（COSMIC：Don't mirror / Project to X / Mirror X）
-                        RowLayout {
-                            Layout.fillWidth: true
-                            visible: display.screens.length > 1
-                            Text {
-                                text: qsTr("Mirroring")
-                                color: palette.text
-                                Layout.preferredWidth: 120
-                            }
+                        FieldRow {
+                            label: qsTr("Multi-screen Mode")
+                            visible: displayModule.screens.length > 1
                             ComboBox {
-                                id: mirrorCombo
                                 flat: true
-                                Layout.fillWidth: true
+                                Layout.preferredWidth: root.compact ? 150 : 190
                                 textRole: "text"
                                 valueRole: "value"
-                                model: root.mirrorModel()
-                                currentIndex: root.indexOfMirror(model)
+                                model: root.multiModeModel()
+                                currentIndex: root.multiModeIndex()
                                 onActivated: {
-                                    var m = model[currentIndex]
-                                    if (currentScreen)
-                                        display.setScreenMirroring(currentScreen, m.value, m.peer)
+                                    if (!currentScreen) return
+                                    var v = model[currentIndex].value
+                                    var primary = displayModule.primaryScreen
+                                    var target = primary ? primary.name : (displayModule.screens[0] ? displayModule.screens[0].name : "")
+                                    if (v === "extend") {
+                                        displayModule.setScreenMirroring(currentScreen, "none", "")
+                                    } else if (v === "mirror") {
+                                        displayModule.setScreenMirroring(currentScreen, "mirror", target)
+                                    } else if (v === "single") {
+                                        for (var i = 0; i < displayModule.screens.length; i++)
+                                            if (displayModule.screens[i] !== currentScreen && displayModule.screens[i].enable)
+                                                displayModule.setScreenEnable(displayModule.screens[i], false)
+                                    }
                                 }
                             }
                         }
+                        Divider { visible: displayModule.screens.length > 1 }
 
-                        // 分辨率 / 刷新率 / 缩放 / 旋转（被镜像时隐藏）
-                        GridLayout {
-                            Layout.fillWidth: true
-                            visible: !root.isMirrored()
-                            columns: 2
-                            columnSpacing: 12
-                            rowSpacing: 8
-
-                            Text { text: qsTr("Resolution"); color: palette.text }
+                        FieldRow {
+                            label: qsTr("Resolution")
+                            visible: currentScreen && currentScreen.mirroringState !== "mirror"
                             ComboBox {
                                 flat: true
-                                Layout.fillWidth: true
+                                Layout.preferredWidth: root.compact ? 150 : 190
                                 textRole: "text"
                                 valueRole: "value"
                                 model: root.resolutionModel()
@@ -409,11 +525,15 @@ ApplicationWindow {
                                         currentScreen.currentResolution = currentValue
                                 }
                             }
+                        }
+                        Divider { visible: currentScreen && currentScreen.mirroringState !== "mirror" }
 
-                            Text { text: qsTr("Refresh Rate"); color: palette.text }
+                        FieldRow {
+                            label: qsTr("Refresh Rate")
+                            visible: currentScreen && currentScreen.mirroringState !== "mirror"
                             ComboBox {
                                 flat: true
-                                Layout.fillWidth: true
+                                Layout.preferredWidth: root.compact ? 150 : 190
                                 textRole: "text"
                                 valueRole: "value"
                                 model: root.rateModel()
@@ -423,11 +543,15 @@ ApplicationWindow {
                                         currentScreen.currentRate = currentValue
                                 }
                             }
+                        }
+                        Divider { visible: currentScreen && currentScreen.mirroringState !== "mirror" }
 
-                            Text { text: qsTr("Scaling"); color: palette.text }
+                        FieldRow {
+                            label: qsTr("Scaling")
+                            visible: currentScreen && currentScreen.mirroringState !== "mirror"
                             ComboBox {
                                 flat: true
-                                Layout.fillWidth: true
+                                Layout.preferredWidth: root.compact ? 150 : 190
                                 textRole: "text"
                                 valueRole: "value"
                                 model: root.scaleModel()
@@ -437,11 +561,15 @@ ApplicationWindow {
                                         currentScreen.scale = currentValue
                                 }
                             }
+                        }
+                        Divider { visible: currentScreen && currentScreen.mirroringState !== "mirror" }
 
-                            Text { text: qsTr("Rotation"); color: palette.text }
+                        FieldRow {
+                            label: qsTr("Rotation")
+                            visible: currentScreen && currentScreen.mirroringState !== "mirror"
                             ComboBox {
                                 flat: true
-                                Layout.fillWidth: true
+                                Layout.preferredWidth: root.compact ? 150 : 190
                                 textRole: "text"
                                 valueRole: "value"
                                 model: root.rotateModel()
@@ -452,61 +580,154 @@ ApplicationWindow {
                                 }
                             }
                         }
-                    }
-                }
+                        Divider { visible: currentScreen && currentScreen.mirroringState !== "mirror" }
 
-                // ---- 亮度 ----
-                GroupBox {
-                    title: qsTr("Brightness")
-                    Layout.fillWidth: true
-                    visible: currentScreen && currentScreen.screenItems.length > 0
-                            && currentScreen.screenItems[0].canBrightness()
-
-                    ColumnLayout {
-                        anchors.fill: parent
-                        spacing: 8
-                        Repeater {
-                            model: currentScreen ? currentScreen.screenItems : []
-                            delegate: RowLayout {
-                                property var itemData: modelData
-                                Slider {
-                                    Layout.fillWidth: true
-                                    from: display.minimumBrightness
-                                    to: 1.0
-                                    value: itemData.brightness
-                                    onMoved: itemData.brightness = value
-                                }
-                                Text {
-                                    text: Math.round(itemData.brightness * 100) + "%"
-                                    color: palette.text
+                        FieldRow {
+                            label: qsTr("Set as Primary Screen")
+                            visible: displayModule.screens.length > 1
+                            Switch {
+                                id: primarySwitch
+                                checked: currentScreen ? primaryName() === currentScreen.name : false
+                                Accessible.name: qsTr("Set as primary screen")
+                                onToggled: {
+                                    if (checked && currentScreen)
+                                        displayModule.primaryScreen = currentScreen
+                                    else
+                                        checked = Qt.binding(function() { return currentScreen ? primaryName() === currentScreen.name : false })
                                 }
                             }
                         }
+                        Divider { visible: displayModule.screens.length > 1 }
                     }
-                }
 
-                // ---- 色温 ----
-                GroupBox {
-                    title: qsTr("Color Temperature")
-                    Layout.fillWidth: true
-                    visible: display.colorTemperatureSupported
-                    RowLayout {
-                        anchors.fill: parent
-                        Slider {
-                            Layout.fillWidth: true
-                            from: 0
-                            to: 100
-                            stepSize: 1
-                            value: display.colorTemperature
-                            onMoved: display.colorTemperature = value
-                        }
-                        Text {
-                            text: Math.round(display.colorTemperature) + "%"
-                            color: palette.text
+                    // ===== 亮度（分屏，每行一个滑块） =====
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        spacing: 0
+                        visible: currentScreen && currentScreen.screenItems.length > 0
+                                 && currentScreen.screenItems[0].canBrightness()
+
+                        Repeater {
+                            model: currentScreen ? currentScreen.screenItems : []
+                            delegate: ColumnLayout {
+                                Layout.fillWidth: true
+                                spacing: 0
+                                required property var itemData
+                                FieldRow {
+                                    label: qsTr("Brightness")
+                                    Slider {
+                                        Layout.fillWidth: true
+                                        Layout.preferredWidth: root.compact ? 120 : 150
+                                        from: displayModule.minimumBrightness
+                                        to: 1.0
+                                        value: itemData.brightness
+                                        onMoved: itemData.brightness = value
+                                        Accessible.name: qsTr("Brightness")
+                                    }
+                                    Text {
+                                        text: Math.round(itemData.brightness * 100) + "%"
+                                        color: palette.text
+                                        Layout.preferredWidth: 40
+                                        horizontalAlignment: Text.AlignRight
+                                    }
+                                }
+                                Divider { }
+                            }
                         }
                     }
+
+                    // ===== 色温 =====
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        spacing: 0
+                        visible: displayModule.colorTemperatureSupported
+
+                        FieldRow {
+                            label: qsTr("Color Temperature")
+                            Slider {
+                                Layout.fillWidth: true
+                                Layout.preferredWidth: root.compact ? 120 : 150
+                                from: 0
+                                to: 100
+                                stepSize: 1
+                                value: displayModule.colorTemperature
+                                onMoved: displayModule.colorTemperature = value
+                                Accessible.name: qsTr("Color temperature")
+                            }
+                            Text {
+                                text: Math.round(displayModule.colorTemperature) + "%"
+                                color: palette.text
+                                Layout.preferredWidth: 40
+                                horizontalAlignment: Text.AlignRight
+                            }
+                        }
+                        Divider { }
+                    }
+
+                    Item { Layout.preferredHeight: 16 }
                 }
             }
         }
     }
+
+    // ================= 识别屏幕弹窗 =================
+    Popup {
+        id: identifyDialog
+        modal: true
+        anchors.centerIn: parent
+        width: 220
+        padding: 20
+
+        ColumnLayout {
+            spacing: 12
+            Text {
+                text: qsTr("Identify Screens")
+                font.pixelSize: 15
+                font.bold: true
+                color: palette.text
+            }
+            Repeater {
+                model: displayModule.virtualScreens
+                delegate: Rectangle {
+                    Layout.fillWidth: true
+                    implicitHeight: 36
+                    radius: 8
+                    color: palette.base
+                    border.color: root.accent
+                    border.width: 1
+                    Text {
+                        anchors.centerIn: parent
+                        text: modelData.name
+                        font.pixelSize: 14
+                        font.bold: true
+                        color: palette.text
+                    }
+                }
+            }
+            Button {
+                Layout.fillWidth: true
+                implicitHeight: 40
+                text: qsTr("Close")
+                onClicked: identifyDialog.close()
+            }
+        }
+    }
+
+    // ================= 窗口缩放热区（frameless） =================
+    component ResizeHandle: MouseArea {
+        required property int edges
+        required property int resizeCursor
+        cursorShape: resizeCursor
+        acceptedButtons: Qt.LeftButton
+        onPressed: root.startSystemResize(edges)
+    }
+
+    ResizeHandle { edges: Qt.LeftEdge; resizeCursor: Qt.SizeHorCursor; x: 0; y: 6; width: 4; height: root.height - 12 }
+    ResizeHandle { edges: Qt.RightEdge; resizeCursor: Qt.SizeHorCursor; x: root.width - 4; y: 6; width: 4; height: root.height - 12 }
+    ResizeHandle { edges: Qt.TopEdge; resizeCursor: Qt.SizeVerCursor; x: 6; y: 0; width: root.width - 12; height: 4 }
+    ResizeHandle { edges: Qt.BottomEdge; resizeCursor: Qt.SizeVerCursor; x: 6; y: root.height - 4; width: root.width - 12; height: 4 }
+    ResizeHandle { edges: Qt.LeftEdge | Qt.TopEdge; resizeCursor: Qt.SizeFDiagCursor; x: 0; y: 0; width: 6; height: 6 }
+    ResizeHandle { edges: Qt.RightEdge | Qt.TopEdge; resizeCursor: Qt.SizeBDiagCursor; x: root.width - 6; y: 0; width: 6; height: 6 }
+    ResizeHandle { edges: Qt.LeftEdge | Qt.BottomEdge; resizeCursor: Qt.SizeBDiagCursor; x: 0; y: root.height - 6; width: 6; height: 6 }
+    ResizeHandle { edges: Qt.RightEdge | Qt.BottomEdge; resizeCursor: Qt.SizeFDiagCursor; x: root.width - 6; y: root.height - 6; width: 6; height: 6 }
 }
