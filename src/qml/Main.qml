@@ -7,7 +7,7 @@ import QtQuick.Layouts
 ApplicationWindow {
     id: root
     width: 440
-    height: 620
+    height: 650
     minimumWidth: 360
     minimumHeight: 520
     visible: true
@@ -464,6 +464,49 @@ ApplicationWindow {
                             font.pixelSize: 12
                             color: palette.text
                             opacity: 0.6
+                        }
+                    }
+
+                    // ===== 屏幕切换标签（含被禁用的屏幕） =====
+                    RowLayout {
+                        Layout.fillWidth: true
+                        Layout.leftMargin: root.pageMargin
+                        Layout.rightMargin: root.pageMargin
+                        Layout.bottomMargin: 8
+                        spacing: 8
+                        visible: displayModule.screens.length > 1
+
+                        Repeater {
+                            id: screenTabRepeater
+                            model: displayModule.screens
+                            delegate: Rectangle {
+                                id: screenTab
+                                property var screen: modelData
+                                property bool isSelect: screen === root.currentScreen
+                                implicitWidth: tabLabel.implicitWidth + 20
+                                implicitHeight: 30
+                                radius: 8
+                                color: isSelect ? root.accent : palette.base
+                                border.color: isSelect ? root.accent : palette.mid
+                                border.width: 1
+                                opacity: screen.enable ? 1.0 : 0.5
+
+                                Text {
+                                    id: tabLabel
+                                    anchors.centerIn: parent
+                                    text: screen.name
+                                    font.pixelSize: 13
+                                    color: isSelect ? "white" : palette.text
+                                }
+                                MouseArea {
+                                    anchors.fill: parent
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: {
+                                        if (!screenTab.isSelect)
+                                            root.currentScreen = screenTab.screen
+                                    }
+                                }
+                            }
                         }
                     }
 
