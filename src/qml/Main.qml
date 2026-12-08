@@ -120,22 +120,35 @@ ApplicationWindow {
         return -1
     }
 
-    // ---- 多屏模式（映射到 COSMIC 逐屏原语） ----
-    // 扩展 = 解除镜像；镜像 = 镜到主屏；仅此屏幕 = 禁用其它屏。
-    function multiModeModel() {
-        var m = [ { "text": qsTr("Extend"), "value": "extend" } ]
-        if (displayModule.screens.length > 1) {
-            m.push({ "text": qsTr("Mirror"), "value": "mirror" })
-            m.push({ "text": qsTr("This screen only"), "value": "single" })
+    // ---- 镜像（与 COSMIC 相同文案与模型） ----
+    // 不镜像 / 投影到 X / 镜像到 X，逐屏选择，映射到 setScreenMirroring 原语。
+    function mirroringModel() {
+        var m = [ { "text": qsTr("Don't mirror"), "mode": "none", "peer": "" } ]
+        if (!currentScreen) return m
+        for (var i = 0; i < displayModule.screens.length; i++) {
+            var s = displayModule.screens[i]
+            if (s === currentScreen) continue
+            m.push({ "text": qsTr("Project to %1").arg(s.name), "mode": "project", "peer": s.name })
+        }
+        for (var j = 0; j < displayModule.screens.length; j++) {
+            var t = displayModule.screens[j]
+            if (t === currentScreen) continue
+            m.push({ "text": qsTr("Mirror %1").arg(t.name), "mode": "mirror", "peer": t.name })
         }
         return m
     }
-    function multiModeIndex() {
+    function mirroringIndex(model) {
         if (!currentScreen) return 0
-        if (currentScreen.mirroringState === "mirror" || currentScreen.mirroringState === "project")
-            return 1
-        if (displayModule.screens.length > 1 && enabledCount() === 1 && currentScreen.enable)
-            return 2
+        var state = currentScreen.mirroringState
+        if (state === "mirror") {
+            var peer = currentScreen.mirroringPeer
+            for (var i = 0; i < model.length; i++)
+                if (model[i].mode === "mirror" && model[i].peer === peer) return i
+        } else if (state === "project") {
+            var peer2 = currentScreen.mirroringPeer
+            for (var i = 0; i < model.length; i++)
+                if (model[i].mode === "project" && model[i].peer === peer2) return i
+        }
         return 0
     }
     function primaryName() {
@@ -482,29 +495,18 @@ ApplicationWindow {
                         Divider { }
 
                         FieldRow {
-                            label: qsTr("Multi-screen Mode")
+                            label: qsTr("Mirroring")
                             visible: displayModule.screens.length > 1
                             ComboBox {
                                 flat: true
                                 Layout.preferredWidth: root.compact ? 150 : 190
                                 textRole: "text"
-                                valueRole: "value"
-                                model: root.multiModeModel()
-                                currentIndex: root.multiModeIndex()
+                                model: root.mirroringModel()
+                                currentIndex: root.mirroringIndex(model)
                                 onActivated: {
                                     if (!currentScreen) return
-                                    var v = model[currentIndex].value
-                                    var primary = displayModule.primaryScreen
-                                    var target = primary ? primary.name : (displayModule.screens[0] ? displayModule.screens[0].name : "")
-                                    if (v === "extend") {
-                                        displayModule.setScreenMirroring(currentScreen, "none", "")
-                                    } else if (v === "mirror") {
-                                        displayModule.setScreenMirroring(currentScreen, "mirror", target)
-                                    } else if (v === "single") {
-                                        for (var i = 0; i < displayModule.screens.length; i++)
-                                            if (displayModule.screens[i] !== currentScreen && displayModule.screens[i].enable)
-                                                displayModule.setScreenEnable(displayModule.screens[i], false)
-                                    }
+                                    var entry = model[currentIndex]
+                                    displayModule.setScreenMirroring(currentScreen, entry.mode, entry.peer)
                                 }
                             }
                         }
@@ -612,7 +614,7 @@ ApplicationWindow {
                             delegate: ColumnLayout {
                                 Layout.fillWidth: true
                                 spacing: 0
-                                required property var itemData
+                                property var itemData: modelData
                                 FieldRow {
                                     label: qsTr("Brightness")
                                     Slider {
