@@ -11,6 +11,14 @@
 
 namespace dccV25 {
 
+// Refresh rates arrive as doubles with sub-Hz noise (e.g. 59.951); round them
+// to the same 0.01 Hz granularity used everywhere they are exposed to the UI
+// so string/=== comparisons never fail on floating point drift.
+static inline double roundRate(double rate)
+{
+    return qRound(rate * 100) / 100.0;
+}
+
 DccScreenItem *DccScreenItemPrivate::New(Monitor *monitor, DccScreen *screen)
 {
     DccScreenItem *item = new DccScreenItem(screen);
@@ -192,7 +200,7 @@ void DccScreenPrivate::setMode(QSize resolution, double rate)
         quint32 id = 0;
         for (auto mode : monitor->modeList()) {
             if (mode.width() == resolution.width() && mode.height() == resolution.height()) {
-                if (mode.rate() == rate) {
+                if (roundRate(mode.rate()) == roundRate(rate)) {
                     id = mode.id();
                     break;
                 } else if (id == 0) {
@@ -266,7 +274,7 @@ void DccScreenPrivate::updateRateList()
     Resolution currentMode = monitor()->currentMode();
     for (auto mode : monitor()->modeList()) {
         if (mode.width() == currentMode.width() && mode.height() == currentMode.height()) {
-            double rate = qRound(mode.rate() * 100) / 100.0;
+            double rate = roundRate(mode.rate());
             if (!rateList.contains(rate)) {
                 rateList.append(rate);
             }
@@ -387,12 +395,12 @@ void DccScreen::setCurrentResolution(const QSize &resolution)
 
 double DccScreen::bestRate() const
 {
-    return d_ptrDccScreen->monitor()->bestMode().rate();
+    return roundRate(d_ptrDccScreen->monitor()->bestMode().rate());
 }
 
 double DccScreen::currentRate() const
 {
-    return d_ptrDccScreen->monitor()->currentMode().rate();
+    return roundRate(d_ptrDccScreen->monitor()->currentMode().rate());
 }
 
 void DccScreen::setCurrentRate(const double &rate)
