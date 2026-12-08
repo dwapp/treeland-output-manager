@@ -1,0 +1,19 @@
+# Build output
+build/
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# CMake
+CMakeCache.txt
+CMakeFiles/
+cmake_install.cmake
+*.user
+
+# Editor
+*.o
+*.so
+*.a
