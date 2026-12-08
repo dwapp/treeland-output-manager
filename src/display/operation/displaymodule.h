@@ -34,6 +34,7 @@ class DisplayModule : public QObject
     Q_PROPERTY(QString builtinMonitorName READ builtinMonitorName NOTIFY builtinMonitorNameChanged FINAL)
     Q_PROPERTY(bool screensFormRect READ screensFormRect NOTIFY screensFormRectChanged FINAL)
     Q_PROPERTY(bool isConcatScreenMode READ isConcatScreenMode NOTIFY isConcatScreenModeChanged FINAL)
+    Q_PROPERTY(bool applying READ applying NOTIFY applyingChanged FINAL)
 public:
     explicit DisplayModule(QObject *parent = nullptr);
     ~DisplayModule() override;
@@ -66,6 +67,7 @@ public:
     QString builtinMonitorName() const;
     bool screensFormRect() const;
     bool isConcatScreenMode() const;
+    bool applying() const;
 
 public Q_SLOTS:
     void saveChanges();
@@ -102,6 +104,7 @@ Q_SIGNALS:
     void builtinMonitorNameChanged();
     void screensFormRectChanged();
     void isConcatScreenModeChanged();
+    void applyingChanged(bool applying);
 
 private:
     QScopedPointer<DisplayModulePrivate> d_ptrDisplayModule;

@@ -33,6 +33,7 @@ DisplayModulePrivate::DisplayModulePrivate(DisplayModule *parent)
     qRegisterMetaType<QHash<Monitor *, QPair<int, int>>>("QHash<Monitor *, QPair<int, int>>");
     m_model = new DisplayModel(q_ptr);
     m_worker = new DisplayWorker(m_model, q_ptr);
+    q_ptr->connect(m_worker, &DisplayWorker::applyingChanged, m_model, &DisplayModel::setApplying);
     m_scalePositionTimer = new QTimer(q_ptr);
     m_scalePositionTimer->setSingleShot(true);
     m_scalePositionTimer->setInterval(300);
@@ -77,6 +78,7 @@ void DisplayModulePrivate::init()
     q_ptr->connect(m_model, &DisplayModel::autoBacklightEnabledChanged, q_ptr, &DisplayModule::autoBacklightEnabledChanged);
     q_ptr->connect(m_model, &DisplayModel::builtinMonitorNameChanged, q_ptr, &DisplayModule::builtinMonitorNameChanged);
     q_ptr->connect(m_model, &DisplayModel::concatScreenModeChanged, q_ptr, &DisplayModule::isConcatScreenModeChanged);
+    q_ptr->connect(m_model, &DisplayModel::applyingChanged, q_ptr, &DisplayModule::applyingChanged);
     updateMonitorList();
     updatePrimary();
     updateDisplayMode();
@@ -646,6 +648,12 @@ bool DisplayModule::isConcatScreenMode() const
 {
     Q_D(const DisplayModule);
     return d->m_model->isConcatScreenMode();
+}
+
+bool DisplayModule::applying() const
+{
+    Q_D(const DisplayModule);
+    return d->m_model->applying();
 }
 
 void DisplayModule::setConcatScreenMode(bool enable)

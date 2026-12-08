@@ -775,4 +775,55 @@ ApplicationWindow {
     ResizeHandle { edges: Qt.RightEdge | Qt.TopEdge; resizeCursor: Qt.SizeBDiagCursor; x: root.width - 6; y: 0; width: 6; height: 6 }
     ResizeHandle { edges: Qt.LeftEdge | Qt.BottomEdge; resizeCursor: Qt.SizeBDiagCursor; x: 0; y: root.height - 6; width: 6; height: 6 }
     ResizeHandle { edges: Qt.RightEdge | Qt.BottomEdge; resizeCursor: Qt.SizeFDiagCursor; x: root.width - 6; y: root.height - 6; width: 6; height: 6 }
+
+    // ================= 应用遮罩（apply 期间阻断所有操作） =================
+    // Treeland 的屏幕配置修改是异步的：commit 后到 compositor 返回结果期间，
+    // 用户不应再发起新修改，否则多次提交会互相覆盖。遮罩铺满窗口并拦截一切
+    // 点击/拖拽，同时展示转圈，收到成功/失败后自动解除。
+    Item {
+        id: applyingOverlay
+        anchors.fill: parent
+        visible: displayModule.applying
+        z: 1000
+
+        Rectangle {
+            anchors.fill: parent
+            color: "#66000000"
+        }
+
+        MouseArea {
+            anchors.fill: parent
+            acceptedButtons: Qt.AllButtons
+            hoverEnabled: true
+        }
+
+        Rectangle {
+            anchors.centerIn: parent
+            width: applyingColumn.width + 48
+            height: applyingColumn.height + 40
+            radius: 12
+            color: palette.window
+            border.color: palette.mid
+            border.width: 1
+
+            Column {
+                id: applyingColumn
+                anchors.centerIn: parent
+                spacing: 10
+
+                BusyIndicator {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    running: true
+                    implicitWidth: 28
+                    implicitHeight: 28
+                }
+                Text {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    text: qsTr("Applying…")
+                    font.pixelSize: 13
+                    color: palette.text
+                }
+            }
+        }
+    }
 }

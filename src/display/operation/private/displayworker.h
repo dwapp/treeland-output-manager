@@ -11,6 +11,7 @@
 #include <QObject>
 #include <QPointer>
 #include <QSettings>
+#include <QTimer>
 
 #define GAMMA_SUPPORT false
 /*
@@ -25,6 +26,7 @@ class QScreen;
 
 class OutputHead;
 class OutputGroup;
+class OutputConfiguration;
 class OutputManager;
 class TreeLandOutputManager;
 class TreelandOutputUuidHead;
@@ -52,6 +54,10 @@ public:
     //   "project" - some output(s) mirror this output.
     QString mirroringState(Monitor *monitor) const;
     QString mirroringPeer(Monitor *monitor) const;
+
+    // True while at least one async output configuration / mirror-group
+    // commit is in flight (from commit until the compositor answers).
+    bool applying() const { return m_applying > 0; }
 
 public Q_SLOTS:
     void saveChanges();
@@ -121,6 +127,14 @@ private:
     void removeMonitorFromGroup(Monitor *monitor);
     bool createMirrorGroup(Monitor *source, const QList<Monitor *> &mirrors);
 
+    // Track the applying state around every async compositor commit.
+    void beginApply();
+    void endApply();
+    void onApplyTimeout();
+    void applyConfiguration(OutputConfiguration *opCfg);
+    void commitGroup(OutputGroup *group);
+    void dissolveGroup(OutputGroup *group);
+
     uint32_t toColorTemp(int pos);
     int toColorTempPos(uint32_t kelvin);
     // task 264375
@@ -134,6 +148,7 @@ Q_SIGNALS:
     // Emitted whenever output groups change, so screens can refresh their
     // per-screen mirroring state.
     void mirroringChanged();
+    void applyingChanged(bool applying);
 
 private:
     struct ColorControlContext
@@ -163,6 +178,10 @@ private:
     int m_tcMaxValue;
     int m_tcMinValue;
     int m_defaultMode;
+    int m_applying { 0 };
+    // Guards against a compositor that never answers a commit/dissolve:
+    // forces the applying state back to false so the UI can never lock up.
+    QTimer m_applyTimeoutTimer;
     QMap<QString, QList<QPointer<Monitor>>> m_videoWallpaperMonitors;
 };
 }

@@ -104,6 +104,9 @@ public:
     inline bool monitorModeChanging() const { return m_monitorModeChanging; }
     void setmodeChanging(bool changing);
 
+    inline bool applying() const { return m_applying; }
+    void setApplying(bool applying);
+
     inline bool isConcatScreenMode() const { return m_isConcatScreenMode; }
     void setIsConcatScreenMode(bool enabled);
 
@@ -138,6 +141,7 @@ Q_SIGNALS:
     void customColorTempTimePeriodChanged(const QString& timePeriod);
     void concatScreenModeChanged(bool enabled);
     void virtualOutputChanged(const QMap<QString, QStringList> &virtualOutput);
+    void applyingChanged(bool applying);
 
 private Q_SLOTS:
     void setScreenHeight(const int h);
@@ -179,6 +183,7 @@ private:
     bool m_allSupportFillModes;
     bool m_monitorModeChanging; // 配置修改中,仅控制中心修改时才处理自动拼接
     bool m_isConcatScreenMode { false };
+    bool m_applying { false };
     QMap<QString, QStringList> m_virtualOutput; // 虚拟输出组
 };
 }

@@ -80,6 +80,10 @@ DisplayWorker::DisplayWorker(DisplayModel *model, QObject *parent, bool isSync)
 
     QMetaObject::invokeMethod(this, "initTreeland", Qt::QueuedConnection);
 
+    m_applyTimeoutTimer.setSingleShot(true);
+    m_applyTimeoutTimer.setInterval(5000);
+    connect(&m_applyTimeoutTimer, &QTimer::timeout, this, &DisplayWorker::onApplyTimeout);
+
     connect(this, &DisplayWorker::videoThumbnailReady, this, [this](const QString &videoPath, const QString &thumbnailPath) {
         const auto monitors = m_videoWallpaperMonitors.take(videoPath);
         if (thumbnailPath.isEmpty())
@@ -94,6 +98,83 @@ DisplayWorker::DisplayWorker(DisplayModel *model, QObject *parent, bool isSync)
 
 DisplayWorker::~DisplayWorker()
 {
+}
+
+void DisplayWorker::beginApply()
+{
+    if (m_applying == 0)
+        Q_EMIT applyingChanged(true);
+    ++m_applying;
+    if (!m_applyTimeoutTimer.isActive())
+        m_applyTimeoutTimer.start();
+}
+
+void DisplayWorker::endApply()
+{
+    if (m_applying > 0 && --m_applying == 0) {
+        m_applyTimeoutTimer.stop();
+        Q_EMIT applyingChanged(false);
+    }
+}
+
+void DisplayWorker::onApplyTimeout()
+{
+    // The compositor never answered (crash, hot-unplug mid-commit, dropped
+    // removed/operation_failed, …). Force-release the applying state so the
+    // overlay can never lock the UI permanently. Any still-connected signals
+    // are harmless: the endApply() refcount is idempotent.
+    if (m_applying > 0) {
+        m_applying = 0;
+        Q_EMIT applyingChanged(false);
+    }
+}
+
+// Every wlr-output-management configuration is committed through this helper
+// so the applying state covers the whole commit→succeeded/failed/cancelled
+// window. Callers do not connect their own deleteLater handlers; the object
+// is always destroyed on completion.
+void DisplayWorker::applyConfiguration(OutputConfiguration *opCfg)
+{
+    if (!opCfg)
+        return;
+
+    beginApply();
+    connect(opCfg, &OutputConfiguration::succeeded, opCfg, &QObject::deleteLater);
+    connect(opCfg, &OutputConfiguration::failed, opCfg, &QObject::deleteLater);
+    connect(opCfg, &OutputConfiguration::canceled, opCfg, &QObject::deleteLater);
+    connect(opCfg, &OutputConfiguration::succeeded, this, &DisplayWorker::endApply);
+    connect(opCfg, &OutputConfiguration::failed, this, &DisplayWorker::endApply);
+    connect(opCfg, &OutputConfiguration::canceled, this, &DisplayWorker::endApply);
+    opCfg->apply();
+}
+
+// Commit mirror-group changes through this helper so dissolve/commit also
+// drive the applying state. The compositor applies the queued requests
+// synchronously and immediately reports the result (state / operation_failed),
+// so we release the lock on the next event loop turn; onApplyTimeout() guards
+// against a compositor that stays silent.
+void DisplayWorker::commitGroup(OutputGroup *group)
+{
+    if (!group || group->isDissolved())
+        return;
+
+    beginApply();
+    group->commit();
+    QMetaObject::invokeMethod(this, &DisplayWorker::endApply, Qt::QueuedConnection);
+}
+
+void DisplayWorker::dissolveGroup(OutputGroup *group)
+{
+    if (!group || group->isDissolved())
+        return;
+
+    beginApply();
+    // The compositor answers a dissolve with `removed` (normal) or
+    // `operation_failed`; onApplyTimeout() covers the case where neither
+    // arrives, e.g. when the group is torn down concurrently.
+    connect(group, &OutputGroup::removed, this, &DisplayWorker::endApply);
+    connect(group, &OutputGroup::operationFailed, this, &DisplayWorker::endApply);
+    group->dissolve();
 }
 
 void DisplayWorker::initTreeland()
@@ -215,10 +296,7 @@ void DisplayWorker::setMonitorMirroring(Monitor *monitor, const QString &mode, c
                 if (preferMode)
                     cfgHead->setMode(preferMode);
             }
-            connect(opCfg, &OutputConfiguration::succeeded, opCfg, &QObject::deleteLater);
-            connect(opCfg, &OutputConfiguration::failed, opCfg, &QObject::deleteLater);
-            connect(opCfg, &OutputConfiguration::canceled, opCfg, &QObject::deleteLater);
-            opCfg->apply();
+            applyConfiguration(opCfg);
         }
     }
 }
@@ -410,12 +488,12 @@ void DisplayWorker::removeMonitorFromGroup(Monitor *monitor)
     // its source; dissolve in both cases so every affected output becomes a
     // normal extension output again. Otherwise just drop this one mirror.
     if (isSource || (mirrors.size() <= 1 && mirrors.contains(uuid))) {
-        group->dissolve();
+        dissolveGroup(group);
         return;
     }
 
     group->removeOutput(uuid);
-    group->commit();
+    commitGroup(group);
 }
 
 bool DisplayWorker::createMirrorGroup(Monitor *source, const QList<Monitor *> &mirrors)
@@ -437,7 +515,7 @@ bool DisplayWorker::createMirrorGroup(Monitor *source, const QList<Monitor *> &m
             }
             group->addOutput(uuid);
         }
-        group->commit();
+        commitGroup(group);
         return true;
     }
 
@@ -463,11 +541,26 @@ bool DisplayWorker::createMirrorGroup(Monitor *source, const QList<Monitor *> &m
     if (!group)
         return false;
 
-    connect(group, &OutputGroup::initialStateDone, this, [group, mirrorUuids]() {
+    // Creating a group is itself an async operation: the compositor answers
+    // with the initial state batch before we may add mirrors. Keep the UI
+    // locked from create until the follow-up commit is applied.
+    beginApply();
+    QPointer<OutputGroup> groupGuard(group);
+    connect(group, &OutputGroup::initialStateDone, this, [this, groupGuard, mirrorUuids]() {
+        // Release the create() reference first; commitGroup() below re-takes
+        // its own reference. If the group was torn down while we waited,
+        // simply drop the reference without touching the dead object.
+        endApply();
+        if (!groupGuard)
+            return;
         for (const auto &uuid : mirrorUuids)
-            group->addOutput(uuid);
-        group->commit();
+            groupGuard->addOutput(uuid);
+        commitGroup(groupGuard);
     });
+    // A create that fails (or a group torn down before its initial state
+    // arrives) must still release the create() reference.
+    connect(group, &OutputGroup::operationFailed, this, &DisplayWorker::endApply);
+    connect(group, &OutputGroup::removed, this, &DisplayWorker::endApply);
 
     return true;
 }
@@ -738,7 +831,7 @@ void DisplayWorker::setMonitorRotate(Monitor *mon, const quint16 rotate)
                 cfgHead->setTransform(dccRotate2wl(rotate));
             }
         }
-        opCfg->apply();
+        applyConfiguration(opCfg);
     }
 }
 #endif
@@ -825,7 +918,7 @@ void DisplayWorker::setMonitorEnable(Monitor *monitor, const bool enable)
                 }
             }
         }
-        opCfg->apply();
+        applyConfiguration(opCfg);
     }
 }
 
@@ -903,7 +996,7 @@ void DisplayWorker::setMonitorResolution(Monitor *mon, const int mode)
                 }
             }
         }
-        opCfg->apply();
+        applyConfiguration(opCfg);
     }
 }
 
@@ -955,10 +1048,7 @@ void DisplayWorker::setMonitorPosition(const QHash<Monitor *, QPair<int, int>> m
             auto *cfgHead = opCfg->enableHead(head);
             cfgHead->setPosition({ it.value().first, it.value().second });
         }
-        connect(opCfg, &OutputConfiguration::succeeded, opCfg, &QObject::deleteLater);
-        connect(opCfg, &OutputConfiguration::failed, opCfg, &QObject::deleteLater);
-        connect(opCfg, &OutputConfiguration::canceled, opCfg, &QObject::deleteLater);
-        opCfg->apply();
+        applyConfiguration(opCfg);
     }
 }
 
@@ -985,10 +1075,7 @@ void DisplayWorker::setUiScale(const double value)
         connect(opCfg, &OutputConfiguration::succeeded, this, [this, rv]() {
             m_model->setUIScale(rv);
         });
-        connect(opCfg, &OutputConfiguration::succeeded, opCfg, &QObject::deleteLater);
-        connect(opCfg, &OutputConfiguration::failed, opCfg, &QObject::deleteLater);
-        connect(opCfg, &OutputConfiguration::canceled, opCfg, &QObject::deleteLater);
-        opCfg->apply();
+        applyConfiguration(opCfg);
     }
 }
 
@@ -1013,10 +1100,7 @@ void DisplayWorker::setIndividualScaling(Monitor *m, const double scaling)
                 cfgHead->setScale(scaling);
             }
         }
-        connect(opCfg, &OutputConfiguration::succeeded, opCfg, &QObject::deleteLater);
-        connect(opCfg, &OutputConfiguration::failed, opCfg, &QObject::deleteLater);
-        connect(opCfg, &OutputConfiguration::canceled, opCfg, &QObject::deleteLater);
-        opCfg->apply();
+        applyConfiguration(opCfg);
     }
 }
 
@@ -1334,7 +1418,7 @@ void DisplayWorker::setMonitorResolutionBySize(Monitor *mon, const int width, co
             if (it.key() == mon)
                 cfgHead->setCustomMode({ width, height }, mon->currentMode().rate());
         }
-        opCfg->apply();
+        applyConfiguration(opCfg);
     }
 }
 

@@ -281,6 +281,14 @@ void DisplayModel::setmodeChanging(bool changing)
     m_monitorModeChanging = changing;
 }
 
+void DisplayModel::setApplying(bool applying)
+{
+    if (m_applying == applying)
+        return;
+    m_applying = applying;
+    Q_EMIT applyingChanged(m_applying);
+}
+
 void DisplayModel::setIsConcatScreenMode(bool enabled)
 {
     if (m_isConcatScreenMode == enabled) {
