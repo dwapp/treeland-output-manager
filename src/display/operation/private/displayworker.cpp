@@ -13,7 +13,6 @@
 #include <TreelandOutputUuidHead.h>
 #include <QtGui/qguiapplication_platform.h>
 #include <QtGui/qscreen_platform.h>
-#include <dconfig.h>
 
 #include <QDateTime>
 #include <QDebug>
@@ -66,8 +65,6 @@ using namespace dccV25;
 DisplayWorker::DisplayWorker(DisplayModel *model, QObject *parent, bool isSync)
     : QObject(parent)
     , m_model(model)
-    , m_dconfig(DTK_CORE_NAMESPACE::DConfig::create("org.deepin.dde.control-center", QStringLiteral("org.deepin.dde.control-center.display"), QString(), this))
-    , m_displayDConf(DTK_CORE_NAMESPACE::DConfig::create("org.deepin.dde.daemon", QStringLiteral("org.deepin.Display"), QString(), this))
     , m_tcMaxValue(6500)
     , m_tcMinValue(2000)
     , m_defaultMode(3500)
@@ -75,9 +72,11 @@ DisplayWorker::DisplayWorker(DisplayModel *model, QObject *parent, bool isSync)
     // NOTE: what will it be used?
     Q_UNUSED(isSync)
     initCTMData();
-    if (m_displayDConf && m_displayDConf->keyList().contains("defaultTemperatureManual")){
-        m_defaultMode = m_displayDConf->value("defaultTemperatureManual").toInt();
-    }
+
+    QSettings settings;
+    const int temperatureDefault = settings.value("defaultTemperatureManual", 3500).toInt();
+    if (temperatureDefault > 0)
+        m_defaultMode = temperatureDefault;
 
     QMetaObject::invokeMethod(this, "initTreeland", Qt::QueuedConnection);
 
@@ -133,9 +132,9 @@ DisplayModel *DisplayWorker::model() const
 
 void DisplayWorker::active()
 {
-    // The slider and both display backends use the same configured lower bound.
+    // The slider uses a configured lower bound for the brightness scale.
     bool valid = false;
-    const double minimum = m_dconfig->value("minBrightnessValue", 0.1).toDouble(&valid);
+    const double minimum = QSettings().value("minBrightnessValue", 0.1).toDouble(&valid);
     m_model->setMinimumBrightnessScale(valid ? minimum : 0.1);
 }
 

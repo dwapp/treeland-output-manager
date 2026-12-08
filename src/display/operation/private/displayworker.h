@@ -6,12 +6,11 @@
 
 #include "monitor.h"
 
-#include <dtkcore_global.h>
-
 #include <QHash>
 #include <QMap>
 #include <QObject>
 #include <QPointer>
+#include <QSettings>
 
 #define GAMMA_SUPPORT false
 /*
@@ -19,10 +18,6 @@
  * We can't keep GammaTable when dde-control-center close
  * We need write a daemon in future
  */
-
-DCORE_BEGIN_NAMESPACE
-class DConfig;
-DCORE_END_NAMESPACE
 
 struct wl_output;
 
@@ -150,8 +145,6 @@ private:
     QMap<Monitor *, DFL::GammaEffectsConfig *> *m_wl_gammaConfig;
 #endif
 
-    DTK_CORE_NAMESPACE::DConfig *m_dconfig;
-    DTK_CORE_NAMESPACE::DConfig *m_displayDConf;
     int m_tcMaxValue;
     int m_tcMinValue;
     int m_defaultMode;

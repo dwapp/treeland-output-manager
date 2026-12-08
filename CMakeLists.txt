@@ -17,13 +17,11 @@ set(CMAKE_LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/lib)
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
 
 set(QT_NS Qt6)
-set(DTK_NS Dtk6)
 
 find_package(PkgConfig REQUIRED)
 find_package(${QT_NS} 6.8 REQUIRED COMPONENTS
     Core Gui Quick Qml WaylandClient Concurrent DBus
 )
-find_package(${DTK_NS} REQUIRED COMPONENTS Core Gui Declarative)
 find_package(TreelandProtocols 0.8 REQUIRED)
 
 pkg_check_modules(WaylandClient REQUIRED IMPORTED_TARGET wayland-client)
@@ -97,8 +95,6 @@ target_link_libraries(display-backend PUBLIC
     ${QT_NS}::Quick
     ${QT_NS}::DBus
     ${QT_NS}::Concurrent
-    ${DTK_NS}::Core
-    ${DTK_NS}::Gui
 )
 
 target_include_directories(display-backend PRIVATE
@@ -146,9 +142,6 @@ target_link_libraries(treeland-output-manager PRIVATE
     ${QT_NS}::Quick
     ${QT_NS}::Qml
     ${QT_NS}::WaylandClient
-    ${DTK_NS}::Core
-    ${DTK_NS}::Gui
-    ${DTK_NS}::Declarative
     PkgConfig::WaylandClient
 )
 
@@ -179,7 +172,4 @@ install(TARGETS treeland-output-manager
 )
 install(TARGETS wallpaper-thumbnailer
     LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
-)
-install(FILES misc/org.deepin.dde.control-center.display.json
-    DESTINATION ${CMAKE_INSTALL_DATAROOTDIR}/dsg/configs/org.deepin.dde.control-center
 )
