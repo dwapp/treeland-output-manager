@@ -125,14 +125,26 @@ ApplicationWindow {
     function mirroringModel() {
         var m = [ { "text": qsTr("Don't mirror"), "mode": "none", "peer": "" } ]
         if (!currentScreen) return m
+        // currentScreen may be a physical screen (from the tabs) or a virtual
+        // screen (from the layout canvas) — different DccScreen instances that
+        // wrap the same monitor(s). Exclude by name/membership instead of
+        // object identity, otherwise clicking the canvas would make the combo
+        // offer the current screen itself as a mirror/project target.
+        function isSelf(s) {
+            if (s === currentScreen) return true
+            if (s.name === currentScreen.name) return true
+            for (var i = 0; i < currentScreen.screenItems.length; i++)
+                if (currentScreen.screenItems[i].name === s.name) return true
+            return false
+        }
         for (var i = 0; i < displayModule.screens.length; i++) {
             var s = displayModule.screens[i]
-            if (s === currentScreen) continue
+            if (isSelf(s)) continue
             m.push({ "text": qsTr("Project to %1").arg(s.name), "mode": "project", "peer": s.name })
         }
         for (var j = 0; j < displayModule.screens.length; j++) {
             var t = displayModule.screens[j]
-            if (t === currentScreen) continue
+            if (isSelf(t)) continue
             m.push({ "text": qsTr("Mirror %1").arg(t.name), "mode": "mirror", "peer": t.name })
         }
         return m
