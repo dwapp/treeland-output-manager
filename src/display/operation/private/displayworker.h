@@ -30,7 +30,6 @@ struct wl_output;
 
 class QScreen;
 
-namespace WQt {
 class OutputHead;
 class OutputManager;
 class TreeLandOutputManager;
@@ -38,7 +37,6 @@ class TreelandOutputUuidHead;
 class OutputGroupManager;
 class WallpaperManager;
 class ColorControl;
-}
 
 namespace dccV25 {
 class DisplayModel;
@@ -109,7 +107,7 @@ private Q_SLOTS:
     void onWallpaperChanged(const QString &fileSource, uint32_t sourceType, uint32_t role);
     void updateOutputGroups();
 
-    void onBrightnessChanged(WQt::ColorControl *colorControl, double brightness);
+    void onBrightnessChanged(ColorControl *colorControl, double brightness);
     void initTreeland();
     void onUuidChanged();
 
@@ -118,8 +116,8 @@ private:
     void monitorRemoved(const QString &path);
 
     // for wlroots-based compositors
-    void wlMonitorAdded(WQt::OutputHead *head);
-    void wlMonitorRemoved(WQt::OutputHead *head);
+    void wlMonitorAdded(OutputHead *head);
+    void wlMonitorRemoved(OutputHead *head);
 
     void screenAdded(QScreen *screen);
     void screenRemoved(QScreen *screen);
@@ -145,7 +143,7 @@ Q_SIGNALS:
 private:
     struct ColorControlContext
     {
-        WQt::ColorControl *control = nullptr;
+        ColorControl *control = nullptr;
     };
 
     DisplayModel *m_model;
@@ -153,15 +151,15 @@ private:
     QMap<Monitor *, MonitorDBusProxy *> m_monitors;
 
     // for wlroots-based compositors
-    WQt::OutputManager *m_outputMgr { nullptr };
-    WQt::TreeLandOutputManager *m_treelandOutputMgr { nullptr };
-    WQt::TreelandOutputUuidHead *m_uuidHeadMgr { nullptr };
-    WQt::OutputGroupManager *m_outputGroupMgr { nullptr };
-    WQt::WallpaperManager *m_wallpaperMgr { nullptr };
+    OutputManager *m_outputMgr { nullptr };
+    TreeLandOutputManager *m_treelandOutputMgr { nullptr };
+    TreelandOutputUuidHead *m_uuidHeadMgr { nullptr };
+    OutputGroupManager *m_outputGroupMgr { nullptr };
+    WallpaperManager *m_wallpaperMgr { nullptr };
     // wl_output proxy owned by each Qt platform screen, cached so that it is
     // still reachable while handling QGuiApplication::screenRemoved
     QHash<QScreen *, wl_output *> m_screen_outputs;
-    QMap<Monitor *, WQt::OutputHead *> m_wl_monitors;
+    QMap<Monitor *, OutputHead *> m_wl_monitors;
     QMap<Monitor *, ColorControlContext> m_control_monitors;
     QString m_pendingPrimaryName;
     bool m_pendingMerge = false;

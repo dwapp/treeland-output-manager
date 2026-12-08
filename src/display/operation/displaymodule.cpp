@@ -4,7 +4,7 @@
 
 #include "displaymodule.h"
 
-#include "WayQtUtils.h"
+#include "treelandutils.h"
 #include "dccscreen.h"
 #include "private/concatscreen.h"
 #include "private/dccscreen_p.h"
@@ -61,7 +61,7 @@ void DisplayModulePrivate::init()
 {
     m_worker->active();
     q_ptr->connect(m_model, &DisplayModel::monitorListChanged, [this]() {
-        if (WQt::Utils::isTreeland()) {
+        if (isTreeland()) {
             m_scalePositionTimer->stop();
             m_pendingScalePosition.clear();
         }
@@ -71,7 +71,7 @@ void DisplayModulePrivate::init()
         updatePrimary();
     });
     q_ptr->connect(m_model, &DisplayModel::displayModeChanged, q_ptr, [this]() {
-        if (WQt::Utils::isTreeland()) {
+        if (isTreeland()) {
             m_scalePositionTimer->stop();
             m_pendingScalePosition.clear();
         }
@@ -442,7 +442,7 @@ void DisplayModulePrivate::updateScale(DccScreen *item)
     auto monitorPosition = buildMonitorPosition(tmpListItems);
     m_worker->updateMonitorPosition(monitorPosition);
     qDeleteAll(tmpListItems);
-    if (WQt::Utils::isTreeland()) {
+    if (isTreeland()) {
         m_pendingScalePosition = monitorPosition;
         m_scalePositionTimer->start();
     } else {
@@ -513,7 +513,7 @@ void DisplayModule::setDisplayMode(const QString &mode)
 
 bool DisplayModule::isX11() const
 {
-    return !WQt::Utils::isTreeland();
+    return !isTreeland();
 }
 
 qreal DisplayModule::globalScale() const
@@ -544,7 +544,7 @@ bool DisplayModule::colorTemperatureSupported() const
 {
     Q_D(const DisplayModule);
     // Treeland uses its own color-control protocol instead of the daemon gamma path.
-    return WQt::Utils::isTreeland() || d->m_model->redshiftIsValid();
+    return isTreeland() || d->m_model->redshiftIsValid();
 }
 
 bool DisplayModule::colorTemperatureEnabled() const

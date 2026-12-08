@@ -15,15 +15,13 @@
 #include <QVariant>
 #include <QtWaylandClient/QWaylandClientExtension>
 
-namespace WQt {
 class OutputManager;
 class OutputHead;
 class OutputMode;
 class OutputConfiguration;
 class OutputConfigurationHead;
-} // namespace WQt
 
-class WQt::OutputManager : public QWaylandClientExtensionTemplate<WQt::OutputManager>, public QtWayland::zwlr_output_manager_v1
+class OutputManager : public QWaylandClientExtensionTemplate<OutputManager>, public QtWayland::zwlr_output_manager_v1
 {
     Q_OBJECT
     Q_PROPERTY(bool active READ isActive NOTIFY activeChanged)
@@ -32,8 +30,8 @@ public:
     OutputManager(QObject *parent = nullptr);
     ~OutputManager() override;
 
-    WQt::OutputConfiguration *createConfiguration();
-    QList<WQt::OutputHead *> heads();
+    OutputConfiguration *createConfiguration();
+    QList<OutputHead *> heads();
 
     void stop();
 
@@ -48,15 +46,15 @@ private:
     void clearHeads();
 
     uint32_t mSerial = 0;
-    QList<WQt::OutputHead *> mHeads;
+    QList<OutputHead *> mHeads;
     bool mIsDone = false;
 
 Q_SIGNALS:
-    void headAttached(WQt::OutputHead *);
+    void headAttached(OutputHead *);
     void done();
 };
 
-class WQt::OutputHead : public QObject, public QtWayland::zwlr_output_head_v1
+class OutputHead : public QObject, public QtWayland::zwlr_output_head_v1
 {
     Q_OBJECT
 
@@ -79,7 +77,7 @@ public:
     OutputHead(struct ::zwlr_output_head_v1 *obj, QObject *parent = nullptr);
     ~OutputHead() override;
 
-    QVariant property(WQt::OutputHead::Property);
+    QVariant property(OutputHead::Property);
     ::zwlr_output_head_v1 *get();
 
 protected:
@@ -100,16 +98,16 @@ protected:
 
 private:
     QMap<int, QVariant> mPropsMap;
-    QList<WQt::OutputMode *> mModes;
-    WQt::OutputMode *mCurrentMode = nullptr;
+    QList<OutputMode *> mModes;
+    OutputMode *mCurrentMode = nullptr;
     bool mFinished = false;
 
 Q_SIGNALS:
-    void changed(WQt::OutputHead::Property);
+    void changed(OutputHead::Property);
     void finished();
 };
 
-class WQt::OutputMode : public QObject, public QtWayland::zwlr_output_mode_v1
+class OutputMode : public QObject, public QtWayland::zwlr_output_mode_v1
 {
     Q_OBJECT
 
@@ -142,7 +140,7 @@ Q_SIGNALS:
     void finished();
 };
 
-class WQt::OutputConfiguration : public QObject, public QtWayland::zwlr_output_configuration_v1
+class OutputConfiguration : public QObject, public QtWayland::zwlr_output_configuration_v1
 {
     Q_OBJECT
 
@@ -156,8 +154,8 @@ public:
     OutputConfiguration(struct ::zwlr_output_configuration_v1 *obj, QObject *parent = nullptr);
     ~OutputConfiguration() override;
 
-    WQt::OutputConfigurationHead *enableHead(WQt::OutputHead *);
-    void disableHead(WQt::OutputHead *);
+    OutputConfigurationHead *enableHead(OutputHead *);
+    void disableHead(OutputHead *);
     void apply();
     void test();
 
@@ -172,7 +170,7 @@ Q_SIGNALS:
     void canceled();
 };
 
-class WQt::OutputConfigurationHead : public QObject, public QtWayland::zwlr_output_configuration_head_v1
+class OutputConfigurationHead : public QObject, public QtWayland::zwlr_output_configuration_head_v1
 {
     Q_OBJECT
 
@@ -188,12 +186,12 @@ public:
     OutputConfigurationHead(struct ::zwlr_output_configuration_head_v1 *obj, QObject *parent = nullptr);
     ~OutputConfigurationHead() override;
 
-    void setMode(WQt::OutputMode *);
+    void setMode(OutputMode *);
     void setCustomMode(QSize, int32_t);
     void setPosition(QPoint);
     void setTransform(int32_t);
     void setScale(qreal);
 };
 
-Q_DECLARE_METATYPE(QList<WQt::OutputMode *>);
-Q_DECLARE_METATYPE(QList<WQt::OutputHead *>);
+Q_DECLARE_METATYPE(QList<OutputMode *>);
+Q_DECLARE_METATYPE(QList<OutputHead *>);

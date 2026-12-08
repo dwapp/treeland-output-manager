@@ -4,10 +4,12 @@
 
 #include "OutputManager.h"
 
-#include "WayQtLogging.h"
+#include "DisplayWaylandLogging.h"
 
 #include <QDebug>
 #include <QLoggingCategory>
+
+Q_LOGGING_CATEGORY(DccDisplayWayland, "dcc-display-wayland")
 
 /**
  * Output Manager
@@ -15,57 +17,57 @@
  * Bound as a Qt Wayland client extension.
  */
 
-WQt::OutputManager::OutputManager(QObject *parent)
-    : QWaylandClientExtensionTemplate<WQt::OutputManager>(2)
+OutputManager::OutputManager(QObject *parent)
+    : QWaylandClientExtensionTemplate<OutputManager>(2)
 {
     setParent(parent);
-    connect(this, &WQt::OutputManager::activeChanged, this, [this] {
+    connect(this, &OutputManager::activeChanged, this, [this] {
         if (!isActive())
             clearHeads();
     });
 }
 
-WQt::OutputManager::~OutputManager()
+OutputManager::~OutputManager()
 {
     clearHeads();
 }
 
-QList<WQt::OutputHead *> WQt::OutputManager::heads()
+QList<OutputHead *> OutputManager::heads()
 {
     return mHeads;
 }
 
-WQt::OutputConfiguration *WQt::OutputManager::createConfiguration()
+OutputConfiguration *OutputManager::createConfiguration()
 {
     // The extension holds no bound proxy until activeChanged reports it active,
     // and loses it again once the compositor removes the global.
     if (!isActive()) {
-        qCWarning(DccWayQt) << "OutputManager is not active, cannot create a configuration";
+        qCWarning(DccDisplayWayland) << "OutputManager is not active, cannot create a configuration";
         return nullptr;
     }
 
-    qCDebug(DccWayQt) << "OutputManager::createConfiguration serial:" << mSerial;
-    return new WQt::OutputConfiguration(QtWayland::zwlr_output_manager_v1::create_configuration(mSerial), this);
+    qCDebug(DccDisplayWayland) << "OutputManager::createConfiguration serial:" << mSerial;
+    return new OutputConfiguration(QtWayland::zwlr_output_manager_v1::create_configuration(mSerial), this);
 }
 
-void WQt::OutputManager::stop()
+void OutputManager::stop()
 {
-    qCDebug(DccWayQt) << "OutputManager::stop";
+    qCDebug(DccDisplayWayland) << "OutputManager::stop";
     QtWayland::zwlr_output_manager_v1::stop();
 }
 
-::zwlr_output_manager_v1 *WQt::OutputManager::get()
+::zwlr_output_manager_v1 *OutputManager::get()
 {
     return object();
 }
 
-void WQt::OutputManager::zwlr_output_manager_v1_head(struct ::zwlr_output_head_v1 *head)
+void OutputManager::zwlr_output_manager_v1_head(struct ::zwlr_output_head_v1 *head)
 {
-    auto *opHead = new WQt::OutputHead(head, this);
+    auto *opHead = new OutputHead(head, this);
 
     mHeads << opHead;
-    qCInfo(DccWayQt) << "OutputHead added:" << opHead << "total:" << mHeads.count();
-    connect(opHead, &WQt::OutputHead::finished, this, [this, opHead]() {
+    qCInfo(DccDisplayWayland) << "OutputHead added:" << opHead << "total:" << mHeads.count();
+    connect(opHead, &OutputHead::finished, this, [this, opHead]() {
         mHeads.removeAll(opHead);
         opHead->deleteLater();
     });
@@ -73,22 +75,22 @@ void WQt::OutputManager::zwlr_output_manager_v1_head(struct ::zwlr_output_head_v
     Q_EMIT headAttached(opHead);
 }
 
-void WQt::OutputManager::zwlr_output_manager_v1_done(uint32_t serial)
+void OutputManager::zwlr_output_manager_v1_done(uint32_t serial)
 {
     mSerial = serial;
     mIsDone = true;
-    qCDebug(DccWayQt) << "OutputManager::done serial:" << serial;
+    qCDebug(DccDisplayWayland) << "OutputManager::done serial:" << serial;
 
     Q_EMIT done();
 }
 
-void WQt::OutputManager::zwlr_output_manager_v1_finished()
+void OutputManager::zwlr_output_manager_v1_finished()
 {
-    qCDebug(DccWayQt) << "OutputManager::finished";
+    qCDebug(DccDisplayWayland) << "OutputManager::finished";
     clearHeads();
 }
 
-void WQt::OutputManager::clearHeads()
+void OutputManager::clearHeads()
 {
     const auto oldHeads = mHeads;
     mHeads.clear();
@@ -101,73 +103,73 @@ void WQt::OutputManager::clearHeads()
  * or via OutputManager::heads() function;
  */
 
-WQt::OutputHead::OutputHead(struct ::zwlr_output_head_v1 *head, QObject *parent)
+OutputHead::OutputHead(struct ::zwlr_output_head_v1 *head, QObject *parent)
     : QObject(parent)
     , QtWayland::zwlr_output_head_v1(head)
 {
 }
 
-WQt::OutputHead::~OutputHead()
+OutputHead::~OutputHead()
 {
     if (isInitialized() && !mFinished)
         release();
 }
 
-QVariant WQt::OutputHead::property(WQt::OutputHead::Property prop)
+QVariant OutputHead::property(OutputHead::Property prop)
 {
-    if (prop == WQt::OutputHead::Modes) {
-        return QVariant::fromValue<QList<WQt::OutputMode *>>(mModes);
+    if (prop == OutputHead::Modes) {
+        return QVariant::fromValue<QList<OutputMode *>>(mModes);
     }
 
-    if (prop == WQt::OutputHead::CurrentMode) {
-        return QVariant::fromValue<WQt::OutputMode *>(mCurrentMode);
+    if (prop == OutputHead::CurrentMode) {
+        return QVariant::fromValue<OutputMode *>(mCurrentMode);
     }
 
     return mPropsMap.value(static_cast<int>(prop));
 }
 
-::zwlr_output_head_v1 *WQt::OutputHead::get()
+::zwlr_output_head_v1 *OutputHead::get()
 {
     return object();
 }
 
-void WQt::OutputHead::zwlr_output_head_v1_name(const QString &name)
+void OutputHead::zwlr_output_head_v1_name(const QString &name)
 {
-    mPropsMap[WQt::OutputHead::Name] = name;
-    Q_EMIT changed(WQt::OutputHead::Name);
+    mPropsMap[OutputHead::Name] = name;
+    Q_EMIT changed(OutputHead::Name);
 }
 
-void WQt::OutputHead::zwlr_output_head_v1_description(const QString &description)
+void OutputHead::zwlr_output_head_v1_description(const QString &description)
 {
-    mPropsMap[WQt::OutputHead::Description] = description;
-    Q_EMIT changed(WQt::OutputHead::Description);
+    mPropsMap[OutputHead::Description] = description;
+    Q_EMIT changed(OutputHead::Description);
 }
 
-void WQt::OutputHead::zwlr_output_head_v1_physical_size(int32_t width, int32_t height)
+void OutputHead::zwlr_output_head_v1_physical_size(int32_t width, int32_t height)
 {
-    mPropsMap[WQt::OutputHead::PhysicalSize] = QSize(width, height);
-    Q_EMIT changed(WQt::OutputHead::PhysicalSize);
+    mPropsMap[OutputHead::PhysicalSize] = QSize(width, height);
+    Q_EMIT changed(OutputHead::PhysicalSize);
 }
 
-void WQt::OutputHead::zwlr_output_head_v1_mode(struct ::zwlr_output_mode_v1 *mode)
+void OutputHead::zwlr_output_head_v1_mode(struct ::zwlr_output_mode_v1 *mode)
 {
-    auto *opMode = new WQt::OutputMode(mode, this);
-    connect(opMode, &WQt::OutputMode::finished, this, [this, opMode]() {
+    auto *opMode = new OutputMode(mode, this);
+    connect(opMode, &OutputMode::finished, this, [this, opMode]() {
         mModes.removeAll(opMode);
         opMode->deleteLater();
     });
     mModes << opMode;
 
-    Q_EMIT changed(WQt::OutputHead::Modes);
+    Q_EMIT changed(OutputHead::Modes);
 }
 
-void WQt::OutputHead::zwlr_output_head_v1_enabled(int32_t enabled)
+void OutputHead::zwlr_output_head_v1_enabled(int32_t enabled)
 {
-    mPropsMap[WQt::OutputHead::Enabled] = enabled != 0;
-    Q_EMIT changed(WQt::OutputHead::Enabled);
+    mPropsMap[OutputHead::Enabled] = enabled != 0;
+    Q_EMIT changed(OutputHead::Enabled);
 }
 
-void WQt::OutputHead::zwlr_output_head_v1_current_mode(struct ::zwlr_output_mode_v1 *mode)
+void OutputHead::zwlr_output_head_v1_current_mode(struct ::zwlr_output_mode_v1 *mode)
 {
     mCurrentMode = nullptr;
     for (auto *m : mModes) {
@@ -177,52 +179,52 @@ void WQt::OutputHead::zwlr_output_head_v1_current_mode(struct ::zwlr_output_mode
         }
     }
 
-    Q_EMIT changed(WQt::OutputHead::CurrentMode);
+    Q_EMIT changed(OutputHead::CurrentMode);
 }
 
-void WQt::OutputHead::zwlr_output_head_v1_position(int32_t x, int32_t y)
+void OutputHead::zwlr_output_head_v1_position(int32_t x, int32_t y)
 {
-    mPropsMap[WQt::OutputHead::Position] = QPoint(x, y);
-    Q_EMIT changed(WQt::OutputHead::Position);
+    mPropsMap[OutputHead::Position] = QPoint(x, y);
+    Q_EMIT changed(OutputHead::Position);
 }
 
-void WQt::OutputHead::zwlr_output_head_v1_transform(int32_t transform)
+void OutputHead::zwlr_output_head_v1_transform(int32_t transform)
 {
-    mPropsMap[WQt::OutputHead::Transform] = transform;
-    Q_EMIT changed(WQt::OutputHead::Transform);
+    mPropsMap[OutputHead::Transform] = transform;
+    Q_EMIT changed(OutputHead::Transform);
 }
 
-void WQt::OutputHead::zwlr_output_head_v1_scale(wl_fixed_t scale)
+void OutputHead::zwlr_output_head_v1_scale(wl_fixed_t scale)
 {
-    mPropsMap[WQt::OutputHead::Scale] = wl_fixed_to_double(scale);
-    Q_EMIT changed(WQt::OutputHead::Scale);
+    mPropsMap[OutputHead::Scale] = wl_fixed_to_double(scale);
+    Q_EMIT changed(OutputHead::Scale);
 }
 
-void WQt::OutputHead::zwlr_output_head_v1_finished()
+void OutputHead::zwlr_output_head_v1_finished()
 {
     mFinished = true;
     Q_EMIT finished();
 }
 
-void WQt::OutputHead::zwlr_output_head_v1_make(const QString &make)
+void OutputHead::zwlr_output_head_v1_make(const QString &make)
 {
-    mPropsMap[WQt::OutputHead::Make] = make;
-    Q_EMIT changed(WQt::OutputHead::Make);
+    mPropsMap[OutputHead::Make] = make;
+    Q_EMIT changed(OutputHead::Make);
 }
 
-void WQt::OutputHead::zwlr_output_head_v1_model(const QString &model)
+void OutputHead::zwlr_output_head_v1_model(const QString &model)
 {
-    mPropsMap[WQt::OutputHead::Model] = model;
-    Q_EMIT changed(WQt::OutputHead::Model);
+    mPropsMap[OutputHead::Model] = model;
+    Q_EMIT changed(OutputHead::Model);
 }
 
-void WQt::OutputHead::zwlr_output_head_v1_serial_number(const QString &serialNumber)
+void OutputHead::zwlr_output_head_v1_serial_number(const QString &serialNumber)
 {
-    mPropsMap[WQt::OutputHead::SerialNumber] = serialNumber;
-    Q_EMIT changed(WQt::OutputHead::SerialNumber);
+    mPropsMap[OutputHead::SerialNumber] = serialNumber;
+    Q_EMIT changed(OutputHead::SerialNumber);
 }
 
-void WQt::OutputHead::zwlr_output_head_v1_adaptive_sync(uint32_t state)
+void OutputHead::zwlr_output_head_v1_adaptive_sync(uint32_t state)
 {
     Q_UNUSED(state)
 }
@@ -234,57 +236,57 @@ void WQt::OutputHead::zwlr_output_head_v1_adaptive_sync(uint32_t state)
  * or from OutputHead::property( CurrentMode )
  */
 
-WQt::OutputMode::OutputMode(struct ::zwlr_output_mode_v1 *mode, QObject *parent)
+OutputMode::OutputMode(struct ::zwlr_output_mode_v1 *mode, QObject *parent)
     : QObject(parent)
     , QtWayland::zwlr_output_mode_v1(mode)
 {
 }
 
-WQt::OutputMode::~OutputMode()
+OutputMode::~OutputMode()
 {
     if (isInitialized() && !mFinished)
         release();
 }
 
-QSize WQt::OutputMode::size()
+QSize OutputMode::size()
 {
     return mSize;
 }
 
-int32_t WQt::OutputMode::refreshRate()
+int32_t OutputMode::refreshRate()
 {
     return mRefreshRate;
 }
 
-bool WQt::OutputMode::isPreferred()
+bool OutputMode::isPreferred()
 {
     return mIsPreferred;
 }
 
-::zwlr_output_mode_v1 *WQt::OutputMode::get()
+::zwlr_output_mode_v1 *OutputMode::get()
 {
     return object();
 }
 
-void WQt::OutputMode::zwlr_output_mode_v1_size(int32_t width, int32_t height)
+void OutputMode::zwlr_output_mode_v1_size(int32_t width, int32_t height)
 {
     mSize = QSize(width, height);
     Q_EMIT sizeChanged(mSize);
 }
 
-void WQt::OutputMode::zwlr_output_mode_v1_refresh(int32_t refresh)
+void OutputMode::zwlr_output_mode_v1_refresh(int32_t refresh)
 {
     mRefreshRate = refresh;
     Q_EMIT refreshRateChanged(refresh);
 }
 
-void WQt::OutputMode::zwlr_output_mode_v1_preferred()
+void OutputMode::zwlr_output_mode_v1_preferred()
 {
     mIsPreferred = true;
     Q_EMIT setAsPreferred();
 }
 
-void WQt::OutputMode::zwlr_output_mode_v1_finished()
+void OutputMode::zwlr_output_mode_v1_finished()
 {
     mFinished = true;
     Q_EMIT finished();
@@ -296,57 +298,57 @@ void WQt::OutputMode::zwlr_output_mode_v1_finished()
  * Obtained from OutputManager::createConfiguration()
  */
 
-WQt::OutputConfiguration::OutputConfiguration(struct ::zwlr_output_configuration_v1 *config, QObject *parent)
+OutputConfiguration::OutputConfiguration(struct ::zwlr_output_configuration_v1 *config, QObject *parent)
     : QObject(parent)
     , QtWayland::zwlr_output_configuration_v1(config)
 {
 }
 
-WQt::OutputConfiguration::~OutputConfiguration()
+OutputConfiguration::~OutputConfiguration()
 {
     if (isInitialized())
         destroy();
 }
 
-WQt::OutputConfigurationHead *WQt::OutputConfiguration::enableHead(WQt::OutputHead *head)
+OutputConfigurationHead *OutputConfiguration::enableHead(OutputHead *head)
 {
-    qCDebug(DccWayQt) << "OutputConfiguration::enableHead";
-    return new WQt::OutputConfigurationHead(QtWayland::zwlr_output_configuration_v1::enable_head(head->get()), this);
+    qCDebug(DccDisplayWayland) << "OutputConfiguration::enableHead";
+    return new OutputConfigurationHead(QtWayland::zwlr_output_configuration_v1::enable_head(head->get()), this);
 }
 
-void WQt::OutputConfiguration::disableHead(WQt::OutputHead *head)
+void OutputConfiguration::disableHead(OutputHead *head)
 {
-    qCDebug(DccWayQt) << "OutputConfiguration::disableHead";
+    qCDebug(DccDisplayWayland) << "OutputConfiguration::disableHead";
     QtWayland::zwlr_output_configuration_v1::disable_head(head->get());
 }
 
-void WQt::OutputConfiguration::apply()
+void OutputConfiguration::apply()
 {
-    qCDebug(DccWayQt) << "OutputConfiguration::apply";
+    qCDebug(DccDisplayWayland) << "OutputConfiguration::apply";
     QtWayland::zwlr_output_configuration_v1::apply();
 }
 
-void WQt::OutputConfiguration::test()
+void OutputConfiguration::test()
 {
-    qCDebug(DccWayQt) << "OutputConfiguration::test";
+    qCDebug(DccDisplayWayland) << "OutputConfiguration::test";
     QtWayland::zwlr_output_configuration_v1::test();
 }
 
-void WQt::OutputConfiguration::zwlr_output_configuration_v1_succeeded()
+void OutputConfiguration::zwlr_output_configuration_v1_succeeded()
 {
-    qCDebug(DccWayQt) << "OutputConfiguration::succeeded";
+    qCDebug(DccDisplayWayland) << "OutputConfiguration::succeeded";
     Q_EMIT succeeded();
 }
 
-void WQt::OutputConfiguration::zwlr_output_configuration_v1_failed()
+void OutputConfiguration::zwlr_output_configuration_v1_failed()
 {
-    qCWarning(DccWayQt) << "OutputConfiguration::failed";
+    qCWarning(DccDisplayWayland) << "OutputConfiguration::failed";
     Q_EMIT failed();
 }
 
-void WQt::OutputConfiguration::zwlr_output_configuration_v1_cancelled()
+void OutputConfiguration::zwlr_output_configuration_v1_cancelled()
 {
-    qCDebug(DccWayQt) << "OutputConfiguration::cancelled";
+    qCDebug(DccDisplayWayland) << "OutputConfiguration::cancelled";
     Q_EMIT canceled();
 }
 
@@ -356,44 +358,44 @@ void WQt::OutputConfiguration::zwlr_output_configuration_v1_cancelled()
  * Obtained from OutputConfiguration::enableHead()
  */
 
-WQt::OutputConfigurationHead::OutputConfigurationHead(struct ::zwlr_output_configuration_head_v1 *configHead, QObject *parent)
+OutputConfigurationHead::OutputConfigurationHead(struct ::zwlr_output_configuration_head_v1 *configHead, QObject *parent)
     : QObject(parent)
     , QtWayland::zwlr_output_configuration_head_v1(configHead)
 {
 }
 
-WQt::OutputConfigurationHead::~OutputConfigurationHead()
+OutputConfigurationHead::~OutputConfigurationHead()
 {
     if (isInitialized())
         zwlr_output_configuration_head_v1_destroy(object());
 }
 
-void WQt::OutputConfigurationHead::setMode(WQt::OutputMode *mode)
+void OutputConfigurationHead::setMode(OutputMode *mode)
 {
-    qCDebug(DccWayQt) << "OutputConfigurationHead::setMode" << mode->size() << mode->refreshRate();
+    qCDebug(DccDisplayWayland) << "OutputConfigurationHead::setMode" << mode->size() << mode->refreshRate();
     QtWayland::zwlr_output_configuration_head_v1::set_mode(mode->get());
 }
 
-void WQt::OutputConfigurationHead::setCustomMode(QSize size, int32_t refresh)
+void OutputConfigurationHead::setCustomMode(QSize size, int32_t refresh)
 {
-    qCDebug(DccWayQt) << "OutputConfigurationHead::setCustomMode" << size << refresh;
+    qCDebug(DccDisplayWayland) << "OutputConfigurationHead::setCustomMode" << size << refresh;
     QtWayland::zwlr_output_configuration_head_v1::set_custom_mode(size.width(), size.height(), refresh);
 }
 
-void WQt::OutputConfigurationHead::setPosition(QPoint pos)
+void OutputConfigurationHead::setPosition(QPoint pos)
 {
-    qCDebug(DccWayQt) << "OutputConfigurationHead::setPosition" << pos;
+    qCDebug(DccDisplayWayland) << "OutputConfigurationHead::setPosition" << pos;
     QtWayland::zwlr_output_configuration_head_v1::set_position(pos.x(), pos.y());
 }
 
-void WQt::OutputConfigurationHead::setTransform(int32_t transform)
+void OutputConfigurationHead::setTransform(int32_t transform)
 {
-    qCDebug(DccWayQt) << "OutputConfigurationHead::setTransform" << transform;
+    qCDebug(DccDisplayWayland) << "OutputConfigurationHead::setTransform" << transform;
     QtWayland::zwlr_output_configuration_head_v1::set_transform(transform);
 }
 
-void WQt::OutputConfigurationHead::setScale(qreal scale)
+void OutputConfigurationHead::setScale(qreal scale)
 {
-    qCDebug(DccWayQt) << "OutputConfigurationHead::setScale" << scale;
+    qCDebug(DccDisplayWayland) << "OutputConfigurationHead::setScale" << scale;
     QtWayland::zwlr_output_configuration_head_v1::set_scale(wl_fixed_from_double(scale));
 }

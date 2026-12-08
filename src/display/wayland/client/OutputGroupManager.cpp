@@ -4,7 +4,7 @@
 
 #include "OutputGroupManager.h"
 
-#include "WayQtLogging.h"
+#include "DisplayWaylandLogging.h"
 
 #include <wayland-client.h>
 
@@ -33,79 +33,79 @@ static QStringList parseUuidArray(struct wl_array *array, uint32_t count)
     return result;
 }
 
-// ── WQt::OutputGroup ──────────────────────────────────────────────
+// ── OutputGroup ──────────────────────────────────────────────
 
-WQt::OutputGroup::OutputGroup(::treeland_output_group_v1 *obj, QObject *parent)
-    : QWaylandClientExtensionTemplate<WQt::OutputGroup>(1)
+OutputGroup::OutputGroup(::treeland_output_group_v1 *obj, QObject *parent)
+    : QWaylandClientExtensionTemplate<OutputGroup>(1)
     , QtWayland::treeland_output_group_v1(obj)
 {
     setParent(parent);
-    qCDebug(DccWayQt) << "OutputGroup created";
+    qCDebug(DccDisplayWayland) << "OutputGroup created";
 }
 
-WQt::OutputGroup::~OutputGroup()
+OutputGroup::~OutputGroup()
 {
-    qCDebug(DccWayQt) << "OutputGroup destroyed:" << mName;
+    qCDebug(DccDisplayWayland) << "OutputGroup destroyed:" << mName;
     if (isInitialized())
         QtWayland::treeland_output_group_v1::destroy();
 }
 
-QString WQt::OutputGroup::name() const
+QString OutputGroup::name() const
 {
     return mName;
 }
 
-QString WQt::OutputGroup::sourceUuid() const
+QString OutputGroup::sourceUuid() const
 {
     return mSourceUuid;
 }
 
-QStringList WQt::OutputGroup::mirrorUuids() const
+QStringList OutputGroup::mirrorUuids() const
 {
     return mMirrorUuids;
 }
 
-void WQt::OutputGroup::setSource(const QString &uuid)
+void OutputGroup::setSource(const QString &uuid)
 {
     QtWayland::treeland_output_group_v1::set_source(uuid);
 }
 
-void WQt::OutputGroup::addOutput(const QString &uuid)
+void OutputGroup::addOutput(const QString &uuid)
 {
     QtWayland::treeland_output_group_v1::add_output(uuid);
 }
 
-void WQt::OutputGroup::removeOutput(const QString &uuid)
+void OutputGroup::removeOutput(const QString &uuid)
 {
     QtWayland::treeland_output_group_v1::remove_output(uuid);
 }
 
-void WQt::OutputGroup::commit()
+void OutputGroup::commit()
 {
     QtWayland::treeland_output_group_v1::commit();
 }
 
-void WQt::OutputGroup::dissolve()
+void OutputGroup::dissolve()
 {
     QtWayland::treeland_output_group_v1::dissolve();
 }
 
-void WQt::OutputGroup::treeland_output_group_v1_name(const QString &name)
+void OutputGroup::treeland_output_group_v1_name(const QString &name)
 {
     mName = name;
-    qCInfo(DccWayQt) << "OutputGroup name:" << mName;
+    qCInfo(DccDisplayWayland) << "OutputGroup name:" << mName;
     Q_EMIT nameChanged(mName);
 }
 
-void WQt::OutputGroup::treeland_output_group_v1_state(const QString &source_uuid, uint32_t count, wl_array *uuids)
+void OutputGroup::treeland_output_group_v1_state(const QString &source_uuid, uint32_t count, wl_array *uuids)
 {
     mSourceUuid = source_uuid;
     mMirrorUuids = parseUuidArray(uuids, count);
-    qCInfo(DccWayQt) << "OutputGroup state:" << mName << "source:" << mSourceUuid << "mirrors:" << mMirrorUuids;
+    qCInfo(DccDisplayWayland) << "OutputGroup state:" << mName << "source:" << mSourceUuid << "mirrors:" << mMirrorUuids;
     Q_EMIT stateChanged(mSourceUuid, mMirrorUuids);
 }
 
-void WQt::OutputGroup::treeland_output_group_v1_done()
+void OutputGroup::treeland_output_group_v1_done()
 {
     if (!mInitialStateDone) {
         mInitialStateDone = true;
@@ -113,35 +113,35 @@ void WQt::OutputGroup::treeland_output_group_v1_done()
     }
 }
 
-void WQt::OutputGroup::treeland_output_group_v1_removed()
+void OutputGroup::treeland_output_group_v1_removed()
 {
     Q_EMIT removed();
 }
 
-void WQt::OutputGroup::treeland_output_group_v1_operation_failed(uint32_t code, const QString &uuid)
+void OutputGroup::treeland_output_group_v1_operation_failed(uint32_t code, const QString &uuid)
 {
-    qCWarning(DccWayQt) << "OutputGroup operation failed:" << mName << "code:" << code << "uuid:" << uuid;
+    qCWarning(DccDisplayWayland) << "OutputGroup operation failed:" << mName << "code:" << code << "uuid:" << uuid;
     Q_EMIT operationFailed(code, uuid);
 }
 
-// ── WQt::OutputGroupManager ───────────────────────────────────────
+// ── OutputGroupManager ───────────────────────────────────────
 
-WQt::OutputGroup *WQt::OutputGroupManager::registerGroup(const QString &name, ::treeland_output_group_v1 *obj)
+OutputGroup *OutputGroupManager::registerGroup(const QString &name, ::treeland_output_group_v1 *obj)
 {
     if (!obj) {
         return nullptr;
     }
 
-    auto *group = new WQt::OutputGroup(obj, this);
+    auto *group = new OutputGroup(obj, this);
     setupGroupConnections(group);
     mGroups.insert(name, group);
-    qCDebug(DccWayQt) << "registerGroup:" << name << group;
+    qCDebug(DccDisplayWayland) << "registerGroup:" << name << group;
     return group;
 }
 
-void WQt::OutputGroupManager::setupGroupConnections(WQt::OutputGroup *group)
+void OutputGroupManager::setupGroupConnections(OutputGroup *group)
 {
-    connect(group, &WQt::OutputGroup::nameChanged, this, [this, group](const QString &name) {
+    connect(group, &OutputGroup::nameChanged, this, [this, group](const QString &name) {
         QString tempKey = QStringLiteral("__pending_%1").arg(reinterpret_cast<quintptr>(group));
         if (mGroups.contains(tempKey))
             mGroups.remove(tempKey);
@@ -150,13 +150,13 @@ void WQt::OutputGroupManager::setupGroupConnections(WQt::OutputGroup *group)
             Q_EMIT groupAdded(name);
         }
     });
-    connect(group, &WQt::OutputGroup::stateChanged, this, [this, group](const QString &sourceUuid, const QStringList &mirrorUuids) {
+    connect(group, &OutputGroup::stateChanged, this, [this, group](const QString &sourceUuid, const QStringList &mirrorUuids) {
         Q_EMIT groupStateChanged(group->name(), sourceUuid, mirrorUuids);
     });
-    connect(group, &WQt::OutputGroup::operationFailed, this, [this, group](uint32_t code, const QString &uuid) {
+    connect(group, &OutputGroup::operationFailed, this, [this, group](uint32_t code, const QString &uuid) {
         Q_EMIT groupOperationFailed(group->name(), code, uuid);
     });
-    connect(group, &WQt::OutputGroup::removed, this, [this, group]() {
+    connect(group, &OutputGroup::removed, this, [this, group]() {
         QString tempKey = QStringLiteral("__pending_%1").arg(reinterpret_cast<quintptr>(group));
         mGroups.remove(tempKey);
         QString name = group->name();
@@ -173,13 +173,13 @@ void WQt::OutputGroupManager::setupGroupConnections(WQt::OutputGroup *group)
     });
 }
 
-WQt::OutputGroupManager::OutputGroupManager(QObject *parent)
-    : QWaylandClientExtensionTemplate<WQt::OutputGroupManager>(1)
+OutputGroupManager::OutputGroupManager(QObject *parent)
+    : QWaylandClientExtensionTemplate<OutputGroupManager>(1)
 {
     setParent(parent);
 }
 
-WQt::OutputGroupManager::~OutputGroupManager()
+OutputGroupManager::~OutputGroupManager()
 {
     for (auto *group : mGroups) {
         disconnect(group, &QObject::destroyed, this, nullptr);
@@ -190,25 +190,25 @@ WQt::OutputGroupManager::~OutputGroupManager()
         QtWayland::treeland_output_group_manager_v1::destroy();
 }
 
-WQt::OutputGroup *WQt::OutputGroupManager::createGroup(const QString &sourceUuid)
+OutputGroup *OutputGroupManager::createGroup(const QString &sourceUuid)
 {
     auto *obj = QtWayland::treeland_output_group_manager_v1::create_group(sourceUuid);
-    auto *group = new WQt::OutputGroup(obj, this);
+    auto *group = new OutputGroup(obj, this);
     setupGroupConnections(group);
     QString tempKey = QStringLiteral("__pending_%1").arg(reinterpret_cast<quintptr>(group));
     mGroups.insert(tempKey, group);
-    qCDebug(DccWayQt) << "createGroup with source uuid:" << sourceUuid;
+    qCDebug(DccDisplayWayland) << "createGroup with source uuid:" << sourceUuid;
     return group;
 }
 
-WQt::OutputGroup *WQt::OutputGroupManager::getGroup(const QString &name)
+OutputGroup *OutputGroupManager::getGroup(const QString &name)
 {
     if (mGroups.contains(name))
         return mGroups.value(name);
     return getOrCreateGroup(name);
 }
 
-WQt::OutputGroup *WQt::OutputGroupManager::getOrCreateGroup(const QString &name)
+OutputGroup *OutputGroupManager::getOrCreateGroup(const QString &name)
 {
     if (mGroups.contains(name))
         return mGroups.value(name);
@@ -217,12 +217,12 @@ WQt::OutputGroup *WQt::OutputGroupManager::getOrCreateGroup(const QString &name)
     return registerGroup(name, obj);
 }
 
-QMap<QString, WQt::OutputGroup *> WQt::OutputGroupManager::groups() const
+QMap<QString, OutputGroup *> OutputGroupManager::groups() const
 {
     return mGroups;
 }
 
-void WQt::OutputGroupManager::treeland_output_group_manager_v1_group_added(const QString &name)
+void OutputGroupManager::treeland_output_group_manager_v1_group_added(const QString &name)
 {
     if (!mGroups.contains(name)) {
         getOrCreateGroup(name);
@@ -230,12 +230,12 @@ void WQt::OutputGroupManager::treeland_output_group_manager_v1_group_added(const
     Q_EMIT groupAdded(name);
 }
 
-void WQt::OutputGroupManager::treeland_output_group_manager_v1_groups_done()
+void OutputGroupManager::treeland_output_group_manager_v1_groups_done()
 {
     Q_EMIT groupsDone();
 }
 
-void WQt::OutputGroupManager::treeland_output_group_manager_v1_group_removed(const QString &name)
+void OutputGroupManager::treeland_output_group_manager_v1_group_removed(const QString &name)
 {
     auto *group = mGroups.take(name);
     if (group) {

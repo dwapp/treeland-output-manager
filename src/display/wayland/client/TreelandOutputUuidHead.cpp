@@ -4,56 +4,56 @@
 
 #include "TreelandOutputUuidHead.h"
 
-#include "WayQtLogging.h"
+#include "DisplayWaylandLogging.h"
 
 #include <QDebug>
 
 #include "wayland-treeland-output-uuid-unstable-v1-client-protocol.h"
 #include "wayland-treeland-output-uuid-head-unstable-v1-client-protocol.h"
 
-// ── WQt::TreelandOutputUuid ───────────────────────────────────────
+// ── TreelandOutputUuid ───────────────────────────────────────
 
-WQt::TreelandOutputUuid::TreelandOutputUuid(::treeland_output_uuid_v1 *obj, struct zwlr_output_head_v1 *head, QObject *parent)
+TreelandOutputUuid::TreelandOutputUuid(::treeland_output_uuid_v1 *obj, struct zwlr_output_head_v1 *head, QObject *parent)
     : QObject(parent)
     , QtWayland::treeland_output_uuid_v1(obj)
     , m_head(head)
 {
 }
 
-WQt::TreelandOutputUuid::~TreelandOutputUuid()
+TreelandOutputUuid::~TreelandOutputUuid()
 {
     destroy();
 }
 
-void WQt::TreelandOutputUuid::treeland_output_uuid_v1_uuid(const QString &uuid)
+void TreelandOutputUuid::treeland_output_uuid_v1_uuid(const QString &uuid)
 {
     if (m_reported)
         return;
     m_reported = true;
 
-    qCDebug(DccWayQt) << "TreelandOutputUuid::uuid received" << uuid << "for head" << m_head;
+    qCDebug(DccDisplayWayland) << "TreelandOutputUuid::uuid received" << uuid << "for head" << m_head;
     Q_EMIT uuidReceived(m_head, uuid);
 
     // The uuid event is sent exactly once; the wrapper has served its purpose.
     deleteLater();
 }
 
-// ── WQt::TreelandOutputUuidHead ───────────────────────────────────
+// ── TreelandOutputUuidHead ───────────────────────────────────
 
-WQt::TreelandOutputUuidHead::TreelandOutputUuidHead(QObject *parent)
+TreelandOutputUuidHead::TreelandOutputUuidHead(QObject *parent)
     : QWaylandClientExtensionTemplate<TreelandOutputUuidHead>(treeland_output_uuid_head_manager_v1_interface.version)
 {
     setParent(parent);
     connect(this, &TreelandOutputUuidHead::activeChanged, this, &TreelandOutputUuidHead::onActiveChanged);
 }
 
-WQt::TreelandOutputUuidHead::~TreelandOutputUuidHead()
+TreelandOutputUuidHead::~TreelandOutputUuidHead()
 {
     if (isInitialized())
         QtWayland::treeland_output_uuid_head_manager_v1::destroy();
 }
 
-void WQt::TreelandOutputUuidHead::requestUuid(struct zwlr_output_head_v1 *head)
+void TreelandOutputUuidHead::requestUuid(struct zwlr_output_head_v1 *head)
 {
     if (!head)
         return;
@@ -80,17 +80,17 @@ void WQt::TreelandOutputUuidHead::requestUuid(struct zwlr_output_head_v1 *head)
     connect(wrapper, &TreelandOutputUuid::uuidReceived, this, &TreelandOutputUuidHead::onUuidReceived);
 }
 
-QString WQt::TreelandOutputUuidHead::uuidForHead(struct zwlr_output_head_v1 *head) const
+QString TreelandOutputUuidHead::uuidForHead(struct zwlr_output_head_v1 *head) const
 {
     return m_headToUuid.value(head);
 }
 
-struct zwlr_output_head_v1 *WQt::TreelandOutputUuidHead::headForUuid(const QString &uuid) const
+struct zwlr_output_head_v1 *TreelandOutputUuidHead::headForUuid(const QString &uuid) const
 {
     return m_uuidToHead.value(uuid, nullptr);
 }
 
-void WQt::TreelandOutputUuidHead::removeHead(struct zwlr_output_head_v1 *head)
+void TreelandOutputUuidHead::removeHead(struct zwlr_output_head_v1 *head)
 {
     m_pendingHeads.remove(head);
 
@@ -105,7 +105,7 @@ void WQt::TreelandOutputUuidHead::removeHead(struct zwlr_output_head_v1 *head)
     }
 }
 
-void WQt::TreelandOutputUuidHead::onActiveChanged()
+void TreelandOutputUuidHead::onActiveChanged()
 {
     if (!isActive())
         return;
@@ -117,7 +117,7 @@ void WQt::TreelandOutputUuidHead::onActiveChanged()
         requestUuid(head);
 }
 
-void WQt::TreelandOutputUuidHead::onUuidReceived(struct zwlr_output_head_v1 *head, const QString &uuid)
+void TreelandOutputUuidHead::onUuidReceived(struct zwlr_output_head_v1 *head, const QString &uuid)
 {
     // The wrapper destroys itself after reporting the uuid; drop our reference
     // so m_uuidObjects never holds a dangling pointer.
@@ -130,6 +130,6 @@ void WQt::TreelandOutputUuidHead::onUuidReceived(struct zwlr_output_head_v1 *hea
     m_headToUuid.insert(head, uuid);
     m_uuidToHead.insert(uuid, head);
 
-    qCDebug(DccWayQt) << "TreelandOutputUuidHead: head" << head << "→ uuid" << uuid;
+    qCDebug(DccDisplayWayland) << "TreelandOutputUuidHead: head" << head << "→ uuid" << uuid;
     Q_EMIT uuidChanged(head, uuid);
 }

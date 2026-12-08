@@ -15,8 +15,6 @@
 
 struct zwlr_output_head_v1;
 
-namespace WQt {
-
 // Wraps a treeland_output_uuid_v1 object created by the head manager.
 // The uuid event arrives asynchronously after get_uuid() is called.
 class TreelandOutputUuid : public QObject, public QtWayland::treeland_output_uuid_v1
@@ -77,5 +75,3 @@ private:
     QHash<QString, struct zwlr_output_head_v1 *> m_uuidToHead;
     QSet<struct zwlr_output_head_v1 *> m_pendingHeads;
 };
-
-} // namespace WQt

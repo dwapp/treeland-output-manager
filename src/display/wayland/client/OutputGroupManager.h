@@ -12,12 +12,10 @@
 #include <QStringList>
 #include <QtWaylandClient/QWaylandClientExtension>
 
-namespace WQt {
 class OutputGroup;
 class OutputGroupManager;
-} // namespace WQt
 
-class WQt::OutputGroup : public QWaylandClientExtensionTemplate<WQt::OutputGroup>, public QtWayland::treeland_output_group_v1
+class OutputGroup : public QWaylandClientExtensionTemplate<OutputGroup>, public QtWayland::treeland_output_group_v1
 {
     Q_OBJECT
 
@@ -59,7 +57,7 @@ Q_SIGNALS:
     void operationFailed(uint32_t code, const QString &uuid);
 };
 
-class WQt::OutputGroupManager : public QWaylandClientExtensionTemplate<WQt::OutputGroupManager>, public QtWayland::treeland_output_group_manager_v1
+class OutputGroupManager : public QWaylandClientExtensionTemplate<OutputGroupManager>, public QtWayland::treeland_output_group_manager_v1
 {
     Q_OBJECT
     Q_PROPERTY(bool active READ isActive NOTIFY activeChanged)
@@ -68,9 +66,9 @@ public:
     OutputGroupManager(QObject *parent = nullptr);
     ~OutputGroupManager() override;
 
-    WQt::OutputGroup *createGroup(const QString &sourceUuid);
-    WQt::OutputGroup *getGroup(const QString &name);
-    QMap<QString, WQt::OutputGroup *> groups() const;
+    OutputGroup *createGroup(const QString &sourceUuid);
+    OutputGroup *getGroup(const QString &name);
+    QMap<QString, OutputGroup *> groups() const;
 
 protected:
     void treeland_output_group_manager_v1_group_added(const QString &name) override;
@@ -78,11 +76,11 @@ protected:
     void treeland_output_group_manager_v1_group_removed(const QString &name) override;
 
 private:
-    WQt::OutputGroup *getOrCreateGroup(const QString &name);
-    WQt::OutputGroup *registerGroup(const QString &name, ::treeland_output_group_v1 *obj);
-    void setupGroupConnections(WQt::OutputGroup *group);
+    OutputGroup *getOrCreateGroup(const QString &name);
+    OutputGroup *registerGroup(const QString &name, ::treeland_output_group_v1 *obj);
+    void setupGroupConnections(OutputGroup *group);
 
-    QMap<QString, WQt::OutputGroup *> mGroups;
+    QMap<QString, OutputGroup *> mGroups;
 
 Q_SIGNALS:
     void groupAdded(const QString &name);

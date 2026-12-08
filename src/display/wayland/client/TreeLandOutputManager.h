@@ -10,12 +10,10 @@
 #include <QString>
 #include <QtWaylandClient/QWaylandClientExtension>
 
-namespace WQt {
 class TreeLandOutputManager;
 class ColorControl;
-} // namespace WQt
 
-class WQt::ColorControl : public QWaylandClientExtensionTemplate<WQt::ColorControl>, public QtWayland::treeland_output_picture_control_v2
+class ColorControl : public QWaylandClientExtensionTemplate<ColorControl>, public QtWayland::treeland_output_picture_control_v2
 {
     Q_OBJECT
 
@@ -49,7 +47,7 @@ Q_SIGNALS:
     void brightnessChanged(double brightness);
 };
 
-class WQt::TreeLandOutputManager : public QWaylandClientExtensionTemplate<WQt::TreeLandOutputManager>, public QtWayland::treeland_output_manager_v2
+class TreeLandOutputManager : public QWaylandClientExtensionTemplate<TreeLandOutputManager>, public QtWayland::treeland_output_manager_v2
 {
     Q_OBJECT
     Q_PROPERTY(bool active READ isActive NOTIFY activeChanged)
@@ -59,7 +57,7 @@ public:
     ~TreeLandOutputManager() override;
 
     void setPrimaryOutput(const QString &uuid);
-    WQt::ColorControl *getPictureControl(const QString &uuid);
+    ColorControl *getPictureControl(const QString &uuid);
 
     // Stores the uuid of the current primary output (empty string = none).
     QString mPrimaryOutput;

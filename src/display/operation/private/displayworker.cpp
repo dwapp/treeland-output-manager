@@ -11,7 +11,9 @@
 #include <OutputGroupManager.h>
 #include <WallpaperManager.h>
 #include <TreelandOutputUuidHead.h>
-#include <WayQtUtils.h>
+#include <treelandutils.h>
+#include <QtGui/qguiapplication_platform.h>
+#include <QtGui/qscreen_platform.h>
 #include <dconfig.h>
 
 #include <QDateTime>
@@ -55,6 +57,15 @@ static bool isSameOutput(dccV25::Monitor *monitor, QScreen *screen)
     return monitor->name() == screen->name();
 }
 
+static wl_output *wlOutputFromQScreen(QScreen *screen)
+{
+    if (!screen)
+        return nullptr;
+
+    auto *native = screen->nativeInterface<QNativeInterface::QWaylandScreen>();
+    return native ? native->output() : nullptr;
+}
+
 Q_DECLARE_METATYPE(QList<QDBusObjectPath>)
 using namespace dccV25;
 
@@ -79,7 +90,7 @@ DisplayWorker::DisplayWorker(DisplayModel *model, QObject *parent, bool isSync)
         m_defaultMode = m_displayDConf->value("defaultTemperatureManual").toInt();
     }
 
-    if (WQt::Utils::isTreeland()) {
+    if (isTreeland()) {
         QMetaObject::invokeMethod(this, "initTreeland", Qt::QueuedConnection);
     } else {
         connect(m_displayInter, &DisplayDBusProxy::WallpaperURlsChanged, this, &DisplayWorker::updateWallpaper);
@@ -136,22 +147,22 @@ void DisplayWorker::initTreeland()
     // treeland协议需要在主线程中初始化
     // 这些扩展通过 Qt Wayland 平台插件已有的 wl_registry 绑定，
     // 控制中心不再自建 registry
-    m_outputMgr = new WQt::OutputManager(this);
-    connect(m_outputMgr, &WQt::OutputManager::activeChanged, this, &DisplayWorker::onOutputManagerActive);
+    m_outputMgr = new OutputManager(this);
+    connect(m_outputMgr, &OutputManager::activeChanged, this, &DisplayWorker::onOutputManagerActive);
 
-    m_treelandOutputMgr = new WQt::TreeLandOutputManager(this);
-    connect(m_treelandOutputMgr, &WQt::TreeLandOutputManager::activeChanged, this, &DisplayWorker::onTreeLandOutputManagerActive);
-    connect(m_treelandOutputMgr, &WQt::TreeLandOutputManager::primaryOutputChanged, this, &DisplayWorker::updatePrimaryOutput);
+    m_treelandOutputMgr = new TreeLandOutputManager(this);
+    connect(m_treelandOutputMgr, &TreeLandOutputManager::activeChanged, this, &DisplayWorker::onTreeLandOutputManagerActive);
+    connect(m_treelandOutputMgr, &TreeLandOutputManager::primaryOutputChanged, this, &DisplayWorker::updatePrimaryOutput);
 
-    m_uuidHeadMgr = new WQt::TreelandOutputUuidHead(this);
-    connect(m_uuidHeadMgr, &WQt::TreelandOutputUuidHead::uuidChanged, this, &DisplayWorker::onUuidChanged);
-    connect(m_uuidHeadMgr, &WQt::TreelandOutputUuidHead::activeChanged, this, &DisplayWorker::onUuidHeadMgrActive);
+    m_uuidHeadMgr = new TreelandOutputUuidHead(this);
+    connect(m_uuidHeadMgr, &TreelandOutputUuidHead::uuidChanged, this, &DisplayWorker::onUuidChanged);
+    connect(m_uuidHeadMgr, &TreelandOutputUuidHead::activeChanged, this, &DisplayWorker::onUuidHeadMgrActive);
 
-    m_outputGroupMgr = new WQt::OutputGroupManager(this);
-    connect(m_outputGroupMgr, &WQt::OutputGroupManager::activeChanged, this, &DisplayWorker::onOutputGroupManagerActive);
+    m_outputGroupMgr = new OutputGroupManager(this);
+    connect(m_outputGroupMgr, &OutputGroupManager::activeChanged, this, &DisplayWorker::onOutputGroupManagerActive);
 
-    m_wallpaperMgr = new WQt::WallpaperManager(this);
-    connect(m_wallpaperMgr, &WQt::WallpaperManager::activeChanged, this, &DisplayWorker::onWallpaperManagerActive);
+    m_wallpaperMgr = new WallpaperManager(this);
+    connect(m_wallpaperMgr, &WallpaperManager::activeChanged, this, &DisplayWorker::onWallpaperManagerActive);
 
     // wl_output 的生命周期由 Qt 平台插件维护，跟随 QScreen 即可
     connect(qApp, &QGuiApplication::screenAdded, this, &DisplayWorker::screenAdded);
@@ -172,7 +183,7 @@ void DisplayWorker::active()
     const double minimum = m_dconfig->value("minBrightnessValue", 0.1).toDouble(&valid);
     m_model->setMinimumBrightnessScale(valid ? minimum : 0.1);
 
-    if (!WQt::Utils::isTreeland()) {
+    if (!isTreeland()) {
         //    m_model->setAllowEnableMultiScaleRatio(
         //        valueByQSettings<bool>(DCC_CONFIG_FILES,
         //                               "Display",
@@ -219,7 +230,7 @@ void DisplayWorker::saveChanges()
 
 void DisplayWorker::switchMode(const int mode, const QString &name)
 {
-    if (WQt::Utils::isTreeland()) {
+    if (isTreeland()) {
         qCDebug(DdcDisplayWorker) << "switch mode" << mode << "target" << name;
         auto updateDisplayModeFromCurrentState = [this]() {
             updateOutputGroups();
@@ -269,8 +280,8 @@ void DisplayWorker::switchMode(const int mode, const QString &name)
                             return;
                         }
                         if (!it.key()->enable()) {
-                            WQt::OutputMode *preferMode = nullptr;
-                            for (auto *mode : it.value()->property(WQt::OutputHead::Modes).value<QList<WQt::OutputMode *>>()) {
+                            OutputMode *preferMode = nullptr;
+                            for (auto *mode : it.value()->property(OutputHead::Modes).value<QList<OutputMode *>>()) {
                                 preferMode = mode;
                                 if (mode->isPreferred())
                                     break;
@@ -279,18 +290,18 @@ void DisplayWorker::switchMode(const int mode, const QString &name)
                                 cfgHead->setMode(preferMode);
                         }
                     }
-                    connect(opCfg, &WQt::OutputConfiguration::succeeded, this, [this]() {
+                    connect(opCfg, &OutputConfiguration::succeeded, this, [this]() {
                         // Retry the merge now that all heads are enabled and
                         // (possibly) their uuids have arrived. If uuids are
                         // still missing, uuidChanged will trigger the retry.
                         if (!createMergeGroup())
                             m_pendingMerge = true;
                     });
-                    connect(opCfg, &WQt::OutputConfiguration::succeeded, opCfg, &QObject::deleteLater);
-                    connect(opCfg, &WQt::OutputConfiguration::failed, this, updateDisplayModeFromCurrentState);
-                    connect(opCfg, &WQt::OutputConfiguration::failed, opCfg, &QObject::deleteLater);
-                    connect(opCfg, &WQt::OutputConfiguration::canceled, this, updateDisplayModeFromCurrentState);
-                    connect(opCfg, &WQt::OutputConfiguration::canceled, opCfg, &QObject::deleteLater);
+                    connect(opCfg, &OutputConfiguration::succeeded, opCfg, &QObject::deleteLater);
+                    connect(opCfg, &OutputConfiguration::failed, this, updateDisplayModeFromCurrentState);
+                    connect(opCfg, &OutputConfiguration::failed, opCfg, &QObject::deleteLater);
+                    connect(opCfg, &OutputConfiguration::canceled, this, updateDisplayModeFromCurrentState);
+                    connect(opCfg, &OutputConfiguration::canceled, opCfg, &QObject::deleteLater);
                     opCfg->apply();
                 }
             }
@@ -328,8 +339,8 @@ void DisplayWorker::switchMode(const int mode, const QString &name)
                             updateDisplayModeFromCurrentState();
                             return;
                         }
-                        WQt::OutputMode *preferMode = nullptr;
-                        for (auto *mode : it.value()->property(WQt::OutputHead::Modes).value<QList<WQt::OutputMode *>>()) {
+                        OutputMode *preferMode = nullptr;
+                        for (auto *mode : it.value()->property(OutputHead::Modes).value<QList<OutputMode *>>()) {
                             preferMode = mode;
                             if (mode->isPreferred())
                                 break;
@@ -346,9 +357,9 @@ void DisplayWorker::switchMode(const int mode, const QString &name)
                 }
             }
 
-            connect(opCfg, &WQt::OutputConfiguration::succeeded, opCfg, &QObject::deleteLater);
-            connect(opCfg, &WQt::OutputConfiguration::failed, opCfg, &QObject::deleteLater);
-            connect(opCfg, &WQt::OutputConfiguration::canceled, opCfg, &QObject::deleteLater);
+            connect(opCfg, &OutputConfiguration::succeeded, opCfg, &QObject::deleteLater);
+            connect(opCfg, &OutputConfiguration::failed, opCfg, &QObject::deleteLater);
+            connect(opCfg, &OutputConfiguration::canceled, opCfg, &QObject::deleteLater);
             opCfg->apply();
         }
     } else {
@@ -440,7 +451,7 @@ void DisplayWorker::ensureWallpaperContext(QScreen *screen)
     if (!wp)
         return;
 
-    connect(wp, &WQt::Wallpaper::changed, this, &DisplayWorker::onWallpaperChanged, Qt::UniqueConnection);
+    connect(wp, &Wallpaper::changed, this, &DisplayWorker::onWallpaperChanged, Qt::UniqueConnection);
 
     if (wp->sourceType() == WallpaperSourceTypeVideo && !wp->fileSource().isEmpty()) {
         for (auto it(m_wl_monitors.cbegin()); it != m_wl_monitors.cend(); ++it) {
@@ -455,7 +466,7 @@ void DisplayWorker::ensureWallpaperContext(QScreen *screen)
 void DisplayWorker::onWallpaperChanged(const QString &fileSource, uint32_t sourceType, uint32_t role)
 {
     Q_UNUSED(role);
-    auto *wp = qobject_cast<WQt::Wallpaper *>(sender());
+    auto *wp = qobject_cast<Wallpaper *>(sender());
     if (!wp || !wp->output())
         return;
 
@@ -543,7 +554,7 @@ bool DisplayWorker::createMergeGroup()
         return false;
 
     // After initial state is received, add mirror outputs and commit.
-    connect(group, &WQt::OutputGroup::initialStateDone, this, [group, mirrorUuids]() {
+    connect(group, &OutputGroup::initialStateDone, this, [group, mirrorUuids]() {
         for (const auto &uuid : mirrorUuids)
             group->addOutput(uuid);
         group->commit();
@@ -578,7 +589,7 @@ void DisplayWorker::updateTreelandDisplayMode()
     m_model->setDisplayMode(enabledCount == 1 && m_model->monitorList().size() > 1 ? SINGLE_MODE : EXTEND_MODE);
 }
 
-void DisplayWorker::onBrightnessChanged(WQt::ColorControl *colorControl, double brightness)
+void DisplayWorker::onBrightnessChanged(ColorControl *colorControl, double brightness)
 {
     brightness = qBound(0.0, brightness / 100.0, 1.0);
     for (auto it(m_control_monitors.cbegin()); it != m_control_monitors.cend(); ++it) {
@@ -637,7 +648,7 @@ void DisplayWorker::onOutputManagerActive()
     m_model->setColorTemperature(toColorTempPos(m_defaultMode));
     m_model->setRedshiftIsValid(true);
 
-    connect(m_outputMgr, &WQt::OutputManager::done, this, &DisplayWorker::onWlOutputManagerDone, Qt::UniqueConnection);
+    connect(m_outputMgr, &OutputManager::done, this, &DisplayWorker::onWlOutputManagerDone, Qt::UniqueConnection);
 }
 
 void DisplayWorker::onTreeLandOutputManagerActive()
@@ -660,24 +671,24 @@ void DisplayWorker::onOutputGroupManagerActive()
     // Push-based model: bind triggers group_added/groups_done automatically,
     // no polling or getVirtualOutputList() needed.
     connect(m_outputGroupMgr,
-            &WQt::OutputGroupManager::groupAdded,
+            &OutputGroupManager::groupAdded,
             this,
             &DisplayWorker::onGroupAdded,
             Qt::UniqueConnection);
     connect(m_outputGroupMgr,
-            &WQt::OutputGroupManager::groupsDone,
+            &OutputGroupManager::groupsDone,
             this,
             [this]() {
                 updateOutputGroups();
                 updateTreelandDisplayMode();
             });
     connect(m_outputGroupMgr,
-            &WQt::OutputGroupManager::groupRemoved,
+            &OutputGroupManager::groupRemoved,
             this,
             &DisplayWorker::onGroupRemoved,
             Qt::UniqueConnection);
     connect(m_outputGroupMgr,
-            &WQt::OutputGroupManager::groupStateChanged,
+            &OutputGroupManager::groupStateChanged,
             this,
             [this]() {
                 updateOutputGroups();
@@ -830,7 +841,7 @@ constexpr static int dccRotate2wl(int dccRotate)
 void DisplayWorker::setMonitorRotate(Monitor *mon, const quint16 rotate)
 {
     m_model->setmodeChanging(true);
-    if (WQt::Utils::isTreeland()) {
+    if (isTreeland()) {
         auto *opCfg = m_outputMgr ? m_outputMgr->createConfiguration() : nullptr;
         if (!opCfg)
             return;
@@ -861,7 +872,7 @@ void DisplayWorker::setMonitorRotate(Monitor *mon, const quint16 rotate)
 
 void DisplayWorker::setPrimary(const QString &name)
 {
-    if (WQt::Utils::isTreeland()) {
+    if (isTreeland()) {
         if (m_treelandOutputMgr) {
             // Resolve the monitor name to an OutputHead, then to a uuid.
             struct zwlr_output_head_v1 *head = nullptr;
@@ -892,7 +903,7 @@ void DisplayWorker::setPrimary(const QString &name)
 
 void DisplayWorker::setMonitorEnable(Monitor *monitor, const bool enable)
 {
-    if (WQt::Utils::isTreeland()) {
+    if (isTreeland()) {
         auto *opCfg = m_outputMgr ? m_outputMgr->createConfiguration() : nullptr;
         if (!opCfg)
             return;
@@ -901,8 +912,8 @@ void DisplayWorker::setMonitorEnable(Monitor *monitor, const bool enable)
             if (it.key() == monitor) {
                 if (enable) {
                     auto *cfgHead = opCfg->enableHead(it.value());
-                    WQt::OutputMode *preferMode = nullptr;
-                    for (auto *mode : it.value()->property(WQt::OutputHead::Modes).value<QList<WQt::OutputMode *>>()) {
+                    OutputMode *preferMode = nullptr;
+                    for (auto *mode : it.value()->property(OutputHead::Modes).value<QList<OutputMode *>>()) {
                         preferMode = mode;
                         if (mode->isPreferred())
                             break;
@@ -936,7 +947,7 @@ void DisplayWorker::applyChanges()
 
 void DisplayWorker::setColorTemperatureEnabled(bool enabled)
 {
-    if (WQt::Utils::isTreeland()) {
+    if (isTreeland()) {
         uint32_t temp = enabled ? toColorTemp(m_model->colorTemperature()) : toColorTemp(m_defaultMode);
         for (auto it(m_control_monitors.cbegin()); it != m_control_monitors.cend(); ++it) {
             if (it.value().control)
@@ -949,7 +960,7 @@ void DisplayWorker::setColorTemperatureEnabled(bool enabled)
 
 void DisplayWorker::setColorTemperature(int pos)
 {
-    if (WQt::Utils::isTreeland()) {
+    if (isTreeland()) {
         uint32_t temp = toColorTemp(pos);
         for (auto it(m_control_monitors.cbegin()); it != m_control_monitors.cend(); ++it) {
             if (it.value().control) {
@@ -963,7 +974,7 @@ void DisplayWorker::setColorTemperature(int pos)
 
 void DisplayWorker::SetMethodAdjustCCT(int mode)
 {
-    if (WQt::Utils::isTreeland()) {
+    if (isTreeland()) {
         qCDebug(DdcDisplayWorker) << "==treeland==" << "SetMethodAdjustCCT:" << mode;
     } else {
         m_displayInter->SetMethodAdjustCCT(mode);
@@ -977,7 +988,7 @@ void DisplayWorker::setCustomColorTempTimePeriod(const QString &timePeriod)
 
 void DisplayWorker::setCurrentFillMode(Monitor *mon, const QString fillMode)
 {
-    if (WQt::Utils::isTreeland()) {
+    if (isTreeland()) {
         // TODO: support treeland
     } else {
         MonitorDBusProxy *inter = m_monitors.value(mon);
@@ -1021,7 +1032,7 @@ void DisplayWorker::resetBackup()
 void DisplayWorker::setMonitorResolution(Monitor *mon, const int mode)
 {
     m_model->setmodeChanging(true);
-    if (WQt::Utils::isTreeland()) {
+    if (isTreeland()) {
         auto *opCfg = m_outputMgr ? m_outputMgr->createConfiguration() : nullptr;
         if (!opCfg)
             return;
@@ -1037,7 +1048,7 @@ void DisplayWorker::setMonitorResolution(Monitor *mon, const int mode)
             }
             auto *cfgHead = opCfg->enableHead(it.value());
             if (it.key() == mon) {
-                for (auto *mode : it.value()->property(WQt::OutputHead::Modes).value<QList<WQt::OutputMode *>>()) {
+                for (auto *mode : it.value()->property(OutputHead::Modes).value<QList<OutputMode *>>()) {
                     if (mode->size().width() == res.value().width() && mode->size().height() == res.value().height() && qFuzzyCompare(mode->refreshRate() * 0.001, res.value().rate())) {
                         cfgHead->setMode(mode);
                         break;
@@ -1058,7 +1069,7 @@ void DisplayWorker::setMonitorBrightness(Monitor *mon, const double brightness)
     if (!mon || !qIsFinite(brightness))
         return;
     const double boundedBrightness = qBound(m_model->minimumBrightnessScale(), brightness, 1.0);
-    if (WQt::Utils::isTreeland()) {
+    if (isTreeland()) {
 #if GAMMA_SUPPORT
         auto *gammaEffect = m_wl_gammaEffects->value(mon);
         auto *gammaConfig = m_wl_gammaConfig->value(mon);
@@ -1088,7 +1099,7 @@ void DisplayWorker::updateMonitorPosition(const QHash<Monitor *, QPair<int, int>
 
 void DisplayWorker::setMonitorPosition(const QHash<Monitor *, QPair<int, int>> monitorPosition)
 {
-    if (WQt::Utils::isTreeland()) {
+    if (isTreeland()) {
         auto *opCfg = m_outputMgr ? m_outputMgr->createConfiguration() : nullptr;
         if (!opCfg) {
             return;
@@ -1103,9 +1114,9 @@ void DisplayWorker::setMonitorPosition(const QHash<Monitor *, QPair<int, int>> m
             auto *cfgHead = opCfg->enableHead(head);
             cfgHead->setPosition({ it.value().first, it.value().second });
         }
-        connect(opCfg, &WQt::OutputConfiguration::succeeded, opCfg, &QObject::deleteLater);
-        connect(opCfg, &WQt::OutputConfiguration::failed, opCfg, &QObject::deleteLater);
-        connect(opCfg, &WQt::OutputConfiguration::canceled, opCfg, &QObject::deleteLater);
+        connect(opCfg, &OutputConfiguration::succeeded, opCfg, &QObject::deleteLater);
+        connect(opCfg, &OutputConfiguration::failed, opCfg, &QObject::deleteLater);
+        connect(opCfg, &OutputConfiguration::canceled, opCfg, &QObject::deleteLater);
         opCfg->apply();
     } else {
         for (auto it(monitorPosition.cbegin()); it != monitorPosition.cend(); ++it) {
@@ -1124,7 +1135,7 @@ void DisplayWorker::setUiScale(const double value)
     if (rv < 0)
         rv = m_model->uiScale();
 
-    if (WQt::Utils::isTreeland()) {
+    if (isTreeland()) {
         auto *opCfg = m_outputMgr ? m_outputMgr->createConfiguration() : nullptr;
         if (!opCfg) {
             return;
@@ -1137,12 +1148,12 @@ void DisplayWorker::setUiScale(const double value)
             auto *cfgHead = opCfg->enableHead(it.value());
             cfgHead->setScale(rv);
         }
-        connect(opCfg, &WQt::OutputConfiguration::succeeded, this, [this, rv]() {
+        connect(opCfg, &OutputConfiguration::succeeded, this, [this, rv]() {
             m_model->setUIScale(rv);
         });
-        connect(opCfg, &WQt::OutputConfiguration::succeeded, opCfg, &QObject::deleteLater);
-        connect(opCfg, &WQt::OutputConfiguration::failed, opCfg, &QObject::deleteLater);
-        connect(opCfg, &WQt::OutputConfiguration::canceled, opCfg, &QObject::deleteLater);
+        connect(opCfg, &OutputConfiguration::succeeded, opCfg, &QObject::deleteLater);
+        connect(opCfg, &OutputConfiguration::failed, opCfg, &QObject::deleteLater);
+        connect(opCfg, &OutputConfiguration::canceled, opCfg, &QObject::deleteLater);
         opCfg->apply();
     } else {
         for (auto &mm : m_model->monitorList()) {
@@ -1165,7 +1176,7 @@ void DisplayWorker::setIndividualScaling(Monitor *m, const double scaling)
         return;
     }
 
-    if (WQt::Utils::isTreeland()) {
+    if (isTreeland()) {
         auto *opCfg = m_outputMgr ? m_outputMgr->createConfiguration() : nullptr;
         if (!opCfg) {
             return;
@@ -1180,9 +1191,9 @@ void DisplayWorker::setIndividualScaling(Monitor *m, const double scaling)
                 cfgHead->setScale(scaling);
             }
         }
-        connect(opCfg, &WQt::OutputConfiguration::succeeded, opCfg, &QObject::deleteLater);
-        connect(opCfg, &WQt::OutputConfiguration::failed, opCfg, &QObject::deleteLater);
-        connect(opCfg, &WQt::OutputConfiguration::canceled, opCfg, &QObject::deleteLater);
+        connect(opCfg, &OutputConfiguration::succeeded, opCfg, &QObject::deleteLater);
+        connect(opCfg, &OutputConfiguration::failed, opCfg, &QObject::deleteLater);
+        connect(opCfg, &OutputConfiguration::canceled, opCfg, &QObject::deleteLater);
         opCfg->apply();
     } else {
         m->setScale(scaling);
@@ -1297,7 +1308,7 @@ void DisplayWorker::monitorRemoved(const QString &path)
     monitor->deleteLater();
 }
 
-static inline Resolution createResolutionFromMode(WQt::OutputMode *mode)
+static inline Resolution createResolutionFromMode(OutputMode *mode)
 {
     static int idcount = 0;
     Resolution res;
@@ -1312,28 +1323,28 @@ static inline Resolution createResolutionFromMode(WQt::OutputMode *mode)
     return res;
 }
 
-void DisplayWorker::wlMonitorAdded(WQt::OutputHead *head)
+void DisplayWorker::wlMonitorAdded(OutputHead *head)
 {
     Monitor *mon = new Monitor(this);
 
-    connect(head, &WQt::OutputHead::finished, this, [head, this]() {
+    connect(head, &OutputHead::finished, this, [head, this]() {
         wlMonitorRemoved(head);
     });
 
-    connect(head, &WQt::OutputHead::changed, mon, [this, mon, head](WQt::OutputHead::Property type) {
+    connect(head, &OutputHead::changed, mon, [this, mon, head](OutputHead::Property type) {
         switch (type) {
-        case WQt::OutputHead::Name:
-            mon->setName(head->property(WQt::OutputHead::Name).toString());
+        case OutputHead::Name:
+            mon->setName(head->property(OutputHead::Name).toString());
             break;
-        case WQt::OutputHead::PhysicalSize: {
-            auto physicalSize = head->property(WQt::OutputHead::PhysicalSize).toSize();
+        case OutputHead::PhysicalSize: {
+            auto physicalSize = head->property(OutputHead::PhysicalSize).toSize();
             mon->setMmWidth(physicalSize.width());
             mon->setMmHeight(physicalSize.height());
             break;
         }
-        case WQt::OutputHead::Modes: {
+        case OutputHead::Modes: {
             ResolutionList resolutionList;
-            for (auto *mode : head->property(WQt::OutputHead::Modes).value<QList<WQt::OutputMode *>>()) {
+            for (auto *mode : head->property(OutputHead::Modes).value<QList<OutputMode *>>()) {
                 Resolution res = createResolutionFromMode(mode);
                 resolutionList << res;
                 if (mode->isPreferred()) {
@@ -1343,41 +1354,41 @@ void DisplayWorker::wlMonitorAdded(WQt::OutputHead *head)
             mon->setModeList(resolutionList);
             break;
         }
-        case WQt::OutputHead::CurrentMode: {
-            Resolution currentRes = createResolutionFromMode(head->property(WQt::OutputHead::CurrentMode).value<WQt::OutputMode *>());
+        case OutputHead::CurrentMode: {
+            Resolution currentRes = createResolutionFromMode(head->property(OutputHead::CurrentMode).value<OutputMode *>());
             mon->setCurrentMode(currentRes);
             mon->setW(currentRes.width());
             mon->setH(currentRes.height());
 
             ResolutionList resolutionList;
-            for (auto *mode : head->property(WQt::OutputHead::Modes).value<QList<WQt::OutputMode *>>()) {
+            for (auto *mode : head->property(OutputHead::Modes).value<QList<OutputMode *>>()) {
                 resolutionList << createResolutionFromMode(mode);
             }
             mon->setModeList(resolutionList);
             break;
         }
-        case WQt::OutputHead::Position:
-            mon->setX(head->property(WQt::OutputHead::Position).toPoint().x());
-            mon->setY(head->property(WQt::OutputHead::Position).toPoint().y());
+        case OutputHead::Position:
+            mon->setX(head->property(OutputHead::Position).toPoint().x());
+            mon->setY(head->property(OutputHead::Position).toPoint().y());
             break;
-        case WQt::OutputHead::Transform:
-            mon->setRotate(wlRotate2dcc(head->property(WQt::OutputHead::Transform).toInt()));
+        case OutputHead::Transform:
+            mon->setRotate(wlRotate2dcc(head->property(OutputHead::Transform).toInt()));
             break;
-        case WQt::OutputHead::Scale:
-            mon->setScale(head->property(WQt::OutputHead::Scale).toFloat());
+        case OutputHead::Scale:
+            mon->setScale(head->property(OutputHead::Scale).toFloat());
             break;
-        case WQt::OutputHead::Enabled:
-            mon->setMonitorEnable(head->property(WQt::OutputHead::Enabled).toBool());
+        case OutputHead::Enabled:
+            mon->setMonitorEnable(head->property(OutputHead::Enabled).toBool());
             updateTreelandDisplayMode();
             break;
-        case WQt::OutputHead::Make:
-            mon->setManufacturer(head->property(WQt::OutputHead::Make).toString());
+        case OutputHead::Make:
+            mon->setManufacturer(head->property(OutputHead::Make).toString());
             break;
-        case WQt::OutputHead::Model:
-            mon->setModel(head->property(WQt::OutputHead::Model).toString());
+        case OutputHead::Model:
+            mon->setModel(head->property(OutputHead::Model).toString());
             break;
-        case WQt::OutputHead::Description:
-        case WQt::OutputHead::SerialNumber:
+        case OutputHead::Description:
+        case OutputHead::SerialNumber:
             // Not handle
         default:
             break;
@@ -1385,23 +1396,23 @@ void DisplayWorker::wlMonitorAdded(WQt::OutputHead *head)
     });
 
     // TODO: where to get UI Scale for model
-    m_model->setUIScale(head->property(WQt::OutputHead::Scale).toFloat());
-    mon->setScale(head->property(WQt::OutputHead::Scale).toFloat());
+    m_model->setUIScale(head->property(OutputHead::Scale).toFloat());
+    mon->setScale(head->property(OutputHead::Scale).toFloat());
 
     // NOTE: we need to have a unique name to distinguish each monitor
-    mon->setName(head->property(WQt::OutputHead::Name).toString());
-    mon->setManufacturer(head->property(WQt::OutputHead::Make).toString());
-    mon->setModel(head->property(WQt::OutputHead::Model).toString());
-    mon->setMonitorEnable(head->property(WQt::OutputHead::Enabled).toBool());
+    mon->setName(head->property(OutputHead::Name).toString());
+    mon->setManufacturer(head->property(OutputHead::Make).toString());
+    mon->setModel(head->property(OutputHead::Model).toString());
+    mon->setMonitorEnable(head->property(OutputHead::Enabled).toBool());
     mon->setCanBrightness(true);
 
-    mon->setX(head->property(WQt::OutputHead::Position).toPoint().x());
-    mon->setY(head->property(WQt::OutputHead::Position).toPoint().y());
+    mon->setX(head->property(OutputHead::Position).toPoint().x());
+    mon->setY(head->property(OutputHead::Position).toPoint().y());
 
     mon->setRotateList({ Monitor::RotationNormal, Monitor::Rotation90, Monitor::Rotation180, Monitor::Rotation270 });
-    mon->setRotate(wlRotate2dcc(head->property(WQt::OutputHead::Transform).toInt()));
+    mon->setRotate(wlRotate2dcc(head->property(OutputHead::Transform).toInt()));
 
-    Resolution currentRes = createResolutionFromMode(head->property(WQt::OutputHead::CurrentMode).value<WQt::OutputMode *>());
+    Resolution currentRes = createResolutionFromMode(head->property(OutputHead::CurrentMode).value<OutputMode *>());
     if (currentRes.id() != 0) { // 0 is invalid
         mon->setCurrentMode(currentRes);
         mon->setW(currentRes.width());
@@ -1409,7 +1420,7 @@ void DisplayWorker::wlMonitorAdded(WQt::OutputHead *head)
     }
 
     ResolutionList resolutionList;
-    for (auto *mode : head->property(WQt::OutputHead::Modes).value<QList<WQt::OutputMode *>>()) {
+    for (auto *mode : head->property(OutputHead::Modes).value<QList<OutputMode *>>()) {
         Resolution res = createResolutionFromMode(mode);
         resolutionList << res;
         if (mode->isPreferred()) {
@@ -1426,7 +1437,7 @@ void DisplayWorker::wlMonitorAdded(WQt::OutputHead *head)
         }
     }
 
-    auto physicalSize = head->property(WQt::OutputHead::PhysicalSize).toSize();
+    auto physicalSize = head->property(OutputHead::PhysicalSize).toSize();
     mon->setMmWidth(physicalSize.width());
     mon->setMmHeight(physicalSize.height());
 
@@ -1456,7 +1467,7 @@ void DisplayWorker::wlMonitorAdded(WQt::OutputHead *head)
 #endif
 }
 
-void DisplayWorker::wlMonitorRemoved(WQt::OutputHead *head)
+void DisplayWorker::wlMonitorRemoved(OutputHead *head)
 {
     Monitor *monitor = nullptr;
     for (auto it(m_wl_monitors.cbegin()); it != m_wl_monitors.cend(); ++it) {
@@ -1492,7 +1503,7 @@ void DisplayWorker::screenAdded(QScreen *screen)
     if (!screen)
         return;
 
-    auto *output = WQt::Utils::wlOutputFromQScreen(screen);
+    auto *output = wlOutputFromQScreen(screen);
     if (!output) {
         // Qt creates a placeholder screen when the compositor has no output
         return;
@@ -1531,13 +1542,13 @@ void DisplayWorker::updateControl()
             auto *control = m_treelandOutputMgr->getPictureControl(uuid);
             if (control) {
                 Monitor *monitor = monIt.key();
-                connect(control, &WQt::ColorControl::brightnessChanged, this, [this, control](double brightness) {
+                connect(control, &ColorControl::brightnessChanged, this, [this, control](double brightness) {
                     onBrightnessChanged(control, brightness);
                 });
-                connect(control, &WQt::ColorControl::colorTemperatureChanged, this, [this](uint32_t temperature) {
+                connect(control, &ColorControl::colorTemperatureChanged, this, [this](uint32_t temperature) {
                     m_model->setColorTemperature(toColorTempPos(temperature));
                 });
-                connect(control, &WQt::ColorControl::result, this, [this, monitor](uint32_t result) {
+                connect(control, &ColorControl::result, this, [this, monitor](uint32_t result) {
                     if (result == 3) { // invalid_output — terminal state
                         auto ctx = m_control_monitors.take(monitor);
                         if (ctx.control)
@@ -1633,7 +1644,7 @@ void DisplayWorker::setTouchScreenAssociation(const QString &monitor, const QStr
 void DisplayWorker::setMonitorResolutionBySize(Monitor *mon, const int width, const int height)
 {
     m_model->setmodeChanging(true);
-    if (WQt::Utils::isTreeland()) {
+    if (isTreeland()) {
         auto *opCfg = m_outputMgr ? m_outputMgr->createConfiguration() : nullptr;
         if (!opCfg)
             return;
@@ -1666,7 +1677,7 @@ void DisplayWorker::setMonitorResolutionBySize(Monitor *mon, const int width, co
 
 void DisplayWorker::setConcatScreenMode(bool enable)
 {
-    if (WQt::Utils::isTreeland()) {
+    if (isTreeland()) {
         return;
     }
 
@@ -1687,7 +1698,7 @@ void DisplayWorker::setConcatScreenMode(bool enable)
 
 void DisplayWorker::updateConcatScreenMode()
 {
-    if (WQt::Utils::isTreeland()) {
+    if (isTreeland()) {
         return;
     }
 

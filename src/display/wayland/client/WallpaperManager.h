@@ -12,12 +12,10 @@
 #include <QObject>
 #include <QtWaylandClient/QWaylandClientExtension>
 
-namespace WQt {
 class Wallpaper;
 class WallpaperManager;
-} // namespace WQt
 
-class WQt::Wallpaper : public QObject, public QtWayland::treeland_wallpaper_v1
+class Wallpaper : public QObject, public QtWayland::treeland_wallpaper_v1
 {
     Q_OBJECT
 
@@ -49,7 +47,7 @@ Q_SIGNALS:
     void failed(const QString &source, uint32_t error);
 };
 
-class WQt::WallpaperManager : public QWaylandClientExtensionTemplate<WQt::WallpaperManager>, public QtWayland::treeland_wallpaper_manager_v1
+class WallpaperManager : public QWaylandClientExtensionTemplate<WallpaperManager>, public QtWayland::treeland_wallpaper_manager_v1
 {
     Q_OBJECT
 
@@ -57,9 +55,9 @@ public:
     explicit WallpaperManager(QObject *parent = nullptr);
     ~WallpaperManager() override;
 
-    WQt::Wallpaper *getWallpaper(wl_output *output);
+    Wallpaper *getWallpaper(wl_output *output);
     void removeWallpaper(wl_output *output);
 
 private:
-    QMap<void *, WQt::Wallpaper *> mWallpapers;
+    QMap<void *, Wallpaper *> mWallpapers;
 };

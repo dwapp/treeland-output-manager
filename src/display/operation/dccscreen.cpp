@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "dccscreen.h"
 
-#include "WayQtUtils.h"
+#include "treelandutils.h"
 #include "private/dccscreen_p.h"
 #include "private/displaymodel.h"
 #include "private/displayworker.h"
@@ -130,7 +130,7 @@ void DccScreenPrivate::setMonitors(QList<Monitor *> monitors)
     q_ptr->connect(monitor(), &Monitor::enableChanged, q_ptr, &DccScreen::enableChanged);
     q_ptr->connect(monitor(), &Monitor::rotateChanged, q_ptr, &DccScreen::rotateChanged);
     q_ptr->connect(monitor(), &Monitor::rotateChanged, q_ptr, [this]() {
-        if (WQt::Utils::isTreeland()) {
+        if (isTreeland()) {
             Q_EMIT q_ptr->widthChanged();
             Q_EMIT q_ptr->heightChanged();
         }
@@ -355,7 +355,7 @@ int DccScreen::y() const
 int DccScreen::width() const
 {
     const auto *monitor = d_ptrDccScreen->monitor();
-    if (!WQt::Utils::isTreeland()) {
+    if (!isTreeland()) {
         return monitor->scale() > 0 ? (monitor->w() / monitor->scale()) : monitor->w();
     }
     const bool rotated = monitor->rotate() == Monitor::Rotation90 || monitor->rotate() == Monitor::Rotation270;
@@ -366,7 +366,7 @@ int DccScreen::width() const
 int DccScreen::height() const
 {
     const auto *monitor = d_ptrDccScreen->monitor();
-    if (!WQt::Utils::isTreeland()) {
+    if (!isTreeland()) {
         return monitor->scale() > 0 ? (monitor->h() / monitor->scale()) : monitor->h();
     }
     const bool rotated = monitor->rotate() == Monitor::Rotation90 || monitor->rotate() == Monitor::Rotation270;
