@@ -469,11 +469,6 @@ ApplicationWindow {
                             model: currentScreen ? currentScreen.screenItems : []
                             delegate: RowLayout {
                                 property var itemData: modelData
-                                Text {
-                                    text: itemData.name
-                                    color: palette.text
-                                    Layout.preferredWidth: 120
-                                }
                                 Slider {
                                     Layout.fillWidth: true
                                     from: display.minimumBrightness
@@ -486,6 +481,28 @@ ApplicationWindow {
                                     color: palette.text
                                 }
                             }
+                        }
+                    }
+                }
+
+                // ---- 色温 ----
+                GroupBox {
+                    title: qsTr("Color Temperature")
+                    Layout.fillWidth: true
+                    visible: display.colorTemperatureSupported
+                    RowLayout {
+                        anchors.fill: parent
+                        Slider {
+                            Layout.fillWidth: true
+                            from: 0
+                            to: 100
+                            stepSize: 1
+                            value: display.colorTemperature
+                            onMoved: display.colorTemperature = value
+                        }
+                        Text {
+                            text: Math.round(display.colorTemperature) + "%"
+                            color: palette.text
                         }
                     }
                 }
