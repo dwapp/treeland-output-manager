@@ -15,6 +15,10 @@ ApplicationWindow {
     property var currentScreen: null
     property real worldScale: 0.1
 
+    // Switch 等控件自身有 `display` 属性（AbstractButton 的图标枚举），会把
+    // context property `display` 遮拦掉；这里给它取个别名，供控件内部使用。
+    property var displayModule: display
+
     // ---- 数据模型辅助函数 ----
     function resolutionModel() {
         if (!currentScreen) return []
@@ -344,15 +348,15 @@ ApplicationWindow {
                                     // 最后一块启用的屏幕不允许禁用（worker 也会再拒一次）。
                                     if (!checked) {
                                         var enabledCount = 0
-                                        for (var i = 0; i < display.screens.length; i++)
-                                            if (display.screens[i].enable)
+                                        for (var i = 0; i < displayModule.screens.length; i++)
+                                            if (displayModule.screens[i].enable)
                                                 enabledCount++
                                         if (enabledCount <= 1) {
                                             checked = Qt.binding(function() { return currentScreen.enable })
                                             return
                                         }
                                     }
-                                    display.setScreenEnable(currentScreen, checked)
+                                    displayModule.setScreenEnable(currentScreen, checked)
                                     // 以模型为准重建绑定，避免失败时开关状态与模型脱节。
                                     checked = Qt.binding(function() { return currentScreen ? currentScreen.enable : false })
                                 }
