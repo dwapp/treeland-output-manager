@@ -107,8 +107,18 @@ void TreelandOutputUuidHead::removeHead(struct zwlr_output_head_v1 *head)
 
 void TreelandOutputUuidHead::onActiveChanged()
 {
-    if (!isActive())
+    if (!isActive()) {
+        // Compositor crashed / global removed: every head↔uuid mapping points
+        // at a dead zwlr_output_head_v1. Drop them all so a reconnect starts
+        // from a clean slate instead of matching stale heads against fresh
+        // ones (which would keep duplicate screens alive).
+        qDeleteAll(m_uuidObjects);
+        m_uuidObjects.clear();
+        m_headToUuid.clear();
+        m_uuidToHead.clear();
+        m_pendingHeads.clear();
         return;
+    }
 
     // Retry all heads that were requested while the extension was inactive.
     auto pending = m_pendingHeads;

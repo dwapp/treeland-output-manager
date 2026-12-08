@@ -77,10 +77,14 @@ protected:
     void treeland_output_group_manager_v1_groups_done() override;
     void treeland_output_group_manager_v1_group_removed(const QString &name) override;
 
+private Q_SLOTS:
+    void onActiveChanged();
+
 private:
     OutputGroup *getOrCreateGroup(const QString &name);
     OutputGroup *registerGroup(const QString &name, ::treeland_output_group_v1 *obj);
     void setupGroupConnections(OutputGroup *group);
+    void clearGroups();
 
     QMap<QString, OutputGroup *> mGroups;
 

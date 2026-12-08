@@ -186,17 +186,33 @@ OutputGroupManager::OutputGroupManager(QObject *parent)
     : QWaylandClientExtensionTemplate<OutputGroupManager>(1)
 {
     setParent(parent);
+    connect(this, &OutputGroupManager::activeChanged, this, &OutputGroupManager::onActiveChanged);
 }
 
 OutputGroupManager::~OutputGroupManager()
 {
+    clearGroups();
+
+    if (isInitialized() && QtWayland::treeland_output_group_manager_v1::version() >= 1)
+        QtWayland::treeland_output_group_manager_v1::destroy();
+}
+
+void OutputGroupManager::onActiveChanged()
+{
+    if (!isActive())
+        clearGroups();
+}
+
+void OutputGroupManager::clearGroups()
+{
+    // The compositor global went inactive (crash / restart): every group
+    // proxy is dead. Drop them so a reconnect rebuilds the group state from
+    // the group_added/groups_done batch instead of keeping stale groups.
     for (auto *group : mGroups) {
         disconnect(group, &QObject::destroyed, this, nullptr);
     }
     qDeleteAll(mGroups);
-
-    if (isInitialized() && QtWayland::treeland_output_group_manager_v1::version() >= 1)
-        QtWayland::treeland_output_group_manager_v1::destroy();
+    mGroups.clear();
 }
 
 OutputGroup *OutputGroupManager::createGroup(const QString &sourceUuid)

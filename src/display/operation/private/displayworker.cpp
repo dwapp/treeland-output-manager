@@ -616,6 +616,12 @@ void DisplayWorker::onBrightnessChanged(ColorControl *colorControl, double brigh
 void DisplayWorker::onOutputManagerActive()
 {
     if (!m_outputMgr || !m_outputMgr->isActive()) {
+        // The wlr-output-management global just went inactive (compositor
+        // crash / restart). OutputManager has already destroyed its own heads
+        // without emitting `finished`, so the m_wl_monitors values are
+        // dangling. Drop our monitor state too: a reconnect rebuilds the list
+        // from scratch instead of duplicating the stale screens.
+        clearAllMonitors();
         qCCritical(DdcDisplayWorker) << "Unable to start the output manager";
         return;
     }
@@ -1291,6 +1297,27 @@ void DisplayWorker::wlMonitorRemoved(OutputHead *head)
         controlContext.control->deleteLater();
 
     monitor->deleteLater();
+}
+
+void DisplayWorker::clearAllMonitors()
+{
+    // The OutputManager already destroyed its OutputHead objects (clearHeads
+    // calls qDeleteAll without emitting finished), so we must not touch them
+    // here — only drop our own per-monitor state and the model's list.
+    const auto monitors = m_wl_monitors.keys();
+    m_wl_monitors.clear();
+
+    for (auto *monitor : monitors) {
+        if (!monitor)
+            continue;
+        m_model->monitorRemoved(monitor);
+
+        const auto controlContext = m_control_monitors.take(monitor);
+        if (controlContext.control)
+            controlContext.control->deleteLater();
+
+        monitor->deleteLater();
+    }
 }
 
 void DisplayWorker::screenAdded(QScreen *screen)
