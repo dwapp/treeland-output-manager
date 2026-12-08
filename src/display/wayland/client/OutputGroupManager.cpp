@@ -55,6 +55,11 @@ QString OutputGroup::name() const
     return mName;
 }
 
+bool OutputGroup::isDissolved() const
+{
+    return mDissolved;
+}
+
 QString OutputGroup::sourceUuid() const
 {
     return mSourceUuid;
@@ -87,6 +92,9 @@ void OutputGroup::commit()
 
 void OutputGroup::dissolve()
 {
+    if (mDissolved || !isInitialized())
+        return;
+    mDissolved = true;
     QtWayland::treeland_output_group_v1::dissolve();
 }
 
@@ -115,6 +123,7 @@ void OutputGroup::treeland_output_group_v1_done()
 
 void OutputGroup::treeland_output_group_v1_removed()
 {
+    mDissolved = true;
     Q_EMIT removed();
 }
 

@@ -62,6 +62,11 @@ class DccScreen : public QObject
     Q_PROPERTY(qreal maxScale READ maxScale NOTIFY maxScaleChanged FINAL)
     Q_PROPERTY(QList<DccScreenItem *> screenItems READ screenItems NOTIFY screenItemsChanged FINAL)
     Q_PROPERTY(QString wallpaper READ wallpaper NOTIFY wallpaperChanged FINAL)
+    // Mirroring state (COSMIC model): "none" | "mirror" | "project".
+    // mirroringPeer is the source DccScreen name when state is "mirror", or
+    // the target DccScreen name when state is "project" (first mirror).
+    Q_PROPERTY(QString mirroringState READ mirroringState NOTIFY mirroringStateChanged FINAL)
+    Q_PROPERTY(QString mirroringPeer READ mirroringPeer NOTIFY mirroringPeerChanged FINAL)
 
 public:
     QString name() const;
@@ -90,6 +95,8 @@ public:
     qreal maxScale() const;
     QList<DccScreenItem *> screenItems() const;
     QString wallpaper() const;
+    QString mirroringState() const;
+    QString mirroringPeer() const;
 
 Q_SIGNALS:
     void nameChanged();
@@ -114,6 +121,8 @@ Q_SIGNALS:
     void maxScaleChanged();
     void screenItemsChanged();
     void wallpaperChanged();
+    void mirroringStateChanged();
+    void mirroringPeerChanged();
 
 protected:
     explicit DccScreen(QObject *parent = nullptr);

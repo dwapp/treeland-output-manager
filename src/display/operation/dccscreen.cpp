@@ -112,6 +112,12 @@ void DccScreenPrivate::setMonitors(QList<Monitor *> monitors)
     updateRateList();
     updateScreen();
     updateMaxScale();
+    if (m_worker) {
+        q_ptr->connect(m_worker, &DisplayWorker::mirroringChanged, q_ptr, [this]() {
+            Q_EMIT q_ptr->mirroringStateChanged();
+            Q_EMIT q_ptr->mirroringPeerChanged();
+        });
+    }
     q_ptr->connect(monitor(), &Monitor::modelListChanged, q_ptr, [this]() {
         updateResolutionList();
         updateRateList();
@@ -463,6 +469,18 @@ QList<DccScreenItem *> DccScreen::screenItems() const
 QString DccScreen::wallpaper() const
 {
     return d_ptrDccScreen->monitor()->wallpaper();
+}
+
+QString DccScreen::mirroringState() const
+{
+    auto *worker = d_ptrDccScreen->worker();
+    return worker ? worker->mirroringState(d_ptrDccScreen->monitor()) : QString();
+}
+
+QString DccScreen::mirroringPeer() const
+{
+    auto *worker = d_ptrDccScreen->worker();
+    return worker ? worker->mirroringPeer(d_ptrDccScreen->monitor()) : QString();
 }
 
 } // namespace dccV25

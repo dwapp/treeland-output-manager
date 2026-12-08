@@ -11,8 +11,8 @@ ApplicationWindow {
     visible: true
     title: qsTr("Display Settings")
 
+    // 当前选中的物理屏幕（来自 display.screens，含禁用/被镜像的屏）。
     property var currentScreen: null
-    property bool isExtendMode: display.displayMode === "EXTEND"
     property real worldScale: 0.1
 
     // ---- 数据模型辅助函数 ----
@@ -79,19 +79,33 @@ ApplicationWindow {
             if (model[i].value === rotate) return i
         return -1
     }
-    function modeModel() {
-        var model = [
-            { "text": qsTr("Duplicate"), "value": "MERGE" },
-            { "text": qsTr("Extend"), "value": "EXTEND" }
-        ]
-        for (var i = 0; i < display.screens.length; i++)
-            model.push({ "text": qsTr("Only on %1").arg(display.screens[i].name), "value": display.screens[i].name })
+
+    // ---- 逐屏镜像（COSMIC 模型） ----
+    // 每个可选目标屏提供两项：让它镜像我（Project to）/ 我镜像它（Mirror）。
+    function mirrorModel() {
+        var model = [ { "text": qsTr("Do not mirror"), "value": "none", "peer": "" } ]
+        if (!currentScreen) return model
+        for (var i = 0; i < display.screens.length; i++) {
+            var s = display.screens[i]
+            if (s === currentScreen || !s.enable) continue
+            model.push({ "text": qsTr("Project to %1").arg(s.name), "value": "project", "peer": s.name })
+            model.push({ "text": qsTr("Mirror %1").arg(s.name), "value": "mirror", "peer": s.name })
+        }
         return model
     }
-    function indexOfMode(model, mode) {
-        for (var i = 0; i < model.length; i++)
-            if (model[i].value === mode) return i
-        return -1
+    function indexOfMirror(model) {
+        if (!currentScreen) return 0
+        if (currentScreen.mirroringState === "mirror") {
+            for (var i = 0; i < model.length; i++)
+                if (model[i].value === "mirror" && model[i].peer === currentScreen.mirroringPeer) return i
+        } else if (currentScreen.mirroringState === "project") {
+            for (var j = 0; j < model.length; j++)
+                if (model[j].value === "project" && model[j].peer === currentScreen.mirroringPeer) return j
+        }
+        return 0
+    }
+    function isMirrored() {
+        return currentScreen && currentScreen.mirroringState === "mirror"
     }
 
     // 布局画布：把虚拟屏幕坐标缩放到画布坐标系。
@@ -119,12 +133,24 @@ ApplicationWindow {
         var b = layoutBounds()
         return (s.y - b.minY) * worldScale
     }
+    // 虚拟屏（可能折叠了镜像组）是否包含某个物理屏。
+    function virtualContainsScreen(vscreen, cs) {
+        if (!vscreen || !cs) return false
+        if (vscreen.name === cs.name) return true
+        for (var i = 0; i < vscreen.screenItems.length; i++)
+            if (vscreen.screenItems[i].name === cs.name) return true
+        return false
+    }
 
     Connections {
         target: display
+        function onScreensChanged() {
+            if (!currentScreen || display.screens.indexOf(currentScreen) < 0)
+                currentScreen = display.screens.length > 0 ? display.screens[0] : null
+        }
         function onVirtualScreensChanged() {
-            if (!currentScreen || display.virtualScreens.indexOf(currentScreen) < 0)
-                currentScreen = display.virtualScreens.length > 0 ? display.virtualScreens[0] : null
+            if (!currentScreen && display.screens.length > 0)
+                currentScreen = display.screens[0]
         }
     }
 
@@ -156,6 +182,7 @@ ApplicationWindow {
                         // item->property("screen") 反查 DccScreen*。
                         property var screen: modelData
                         property bool hasMove: false
+                        property bool isActive: root.virtualContainsScreen(screen, root.currentScreen)
 
                         width: screen.width * root.worldScale
                         height: screen.height * root.worldScale
@@ -166,8 +193,8 @@ ApplicationWindow {
                             anchors.fill: parent
                             radius: 8
                             color: "transparent"
-                            border.color: screen === root.currentScreen ? palette.highlight : palette.mid
-                            border.width: screen === root.currentScreen ? 2 : 1
+                            border.color: screenItem.isActive ? palette.highlight : palette.mid
+                            border.width: screenItem.isActive ? 2 : 1
                             Image {
                                 anchors.fill: parent
                                 anchors.margins: 2
@@ -232,10 +259,10 @@ ApplicationWindow {
         // ---- 屏幕选择标签 ----
         Flow {
             Layout.fillWidth: true
-            visible: display.virtualScreens.length > 1
+            visible: display.screens.length > 1
             spacing: 4
             Repeater {
-                model: display.virtualScreens
+                model: display.screens
                 delegate: Rectangle {
                     property var scr: modelData
                     property bool isSelect: root.currentScreen && root.currentScreen.name === scr.name
@@ -243,10 +270,11 @@ ApplicationWindow {
                     implicitHeight: 30
                     radius: 8
                     color: isSelect ? palette.mid : "transparent"
+                    opacity: scr.enable ? 1.0 : 0.5
                     Text {
                         id: nameLabel
                         anchors.centerIn: parent
-                        text: scr.name
+                        text: scr.mirroringState === "mirror" ? scr.name + " ⟳" : scr.name
                         color: isSelect ? palette.highlight : palette.text
                     }
                     MouseArea {
@@ -265,27 +293,6 @@ ApplicationWindow {
             ColumnLayout {
                 width: parent.width
                 spacing: 8
-
-                // ---- 模式 ----
-                GroupBox {
-                    title: qsTr("Mode")
-                    Layout.fillWidth: true
-                    visible: display.screens.length > 1
-                    RowLayout {
-                        anchors.fill: parent
-                        ComboBox {
-                            flat: true
-                            textRole: "text"
-                            valueRole: "value"
-                            model: root.modeModel()
-                            currentIndex: root.indexOfMode(model, display.displayMode)
-                            onActivated: {
-                                if (display.displayMode !== currentValue)
-                                    display.displayMode = currentValue
-                            }
-                        }
-                    }
-                }
 
                 // ---- 主屏 ----
                 GroupBox {
@@ -316,65 +323,129 @@ ApplicationWindow {
                 GroupBox {
                     title: currentScreen ? currentScreen.name : ""
                     Layout.fillWidth: true
-                    GridLayout {
+                    ColumnLayout {
                         anchors.fill: parent
-                        columns: 2
-                        columnSpacing: 12
-                        rowSpacing: 8
+                        spacing: 8
 
-                        Text { text: qsTr("Resolution"); color: palette.text }
-                        ComboBox {
-                            flat: true
+                        // 启用开关
+                        RowLayout {
                             Layout.fillWidth: true
-                            textRole: "text"
-                            valueRole: "value"
-                            model: root.resolutionModel()
-                            currentIndex: root.indexOfResolution(model, currentScreen ? currentScreen.currentResolution : Qt.size(0, 0))
-                            onActivated: {
-                                if (currentScreen && currentScreen.currentResolution !== currentValue)
-                                    currentScreen.currentResolution = currentValue
+                            Text {
+                                text: qsTr("Enable")
+                                color: palette.text
+                                Layout.fillWidth: true
+                            }
+                            Switch {
+                                id: enableSwitch
+                                checked: currentScreen ? currentScreen.enable : false
+                                onToggled: {
+                                    if (!currentScreen)
+                                        return
+                                    // 最后一块启用的屏幕不允许禁用（worker 也会再拒一次）。
+                                    if (!checked) {
+                                        var enabledCount = 0
+                                        for (var i = 0; i < display.screens.length; i++)
+                                            if (display.screens[i].enable)
+                                                enabledCount++
+                                        if (enabledCount <= 1) {
+                                            checked = Qt.binding(function() { return currentScreen.enable })
+                                            return
+                                        }
+                                    }
+                                    display.setScreenEnable(currentScreen, checked)
+                                    // 以模型为准重建绑定，避免失败时开关状态与模型脱节。
+                                    checked = Qt.binding(function() { return currentScreen ? currentScreen.enable : false })
+                                }
                             }
                         }
 
-                        Text { text: qsTr("Refresh Rate"); color: palette.text }
-                        ComboBox {
-                            flat: true
+                        // 镜像下拉（COSMIC：Don't mirror / Project to X / Mirror X）
+                        RowLayout {
                             Layout.fillWidth: true
-                            textRole: "text"
-                            valueRole: "value"
-                            model: root.rateModel()
-                            currentIndex: root.indexOfRate(model, currentScreen ? currentScreen.currentRate : 0)
-                            onActivated: {
-                                if (currentScreen && currentScreen.currentRate !== currentValue)
-                                    currentScreen.currentRate = currentValue
+                            visible: display.screens.length > 1
+                            Text {
+                                text: qsTr("Mirroring")
+                                color: palette.text
+                                Layout.preferredWidth: 120
+                            }
+                            ComboBox {
+                                id: mirrorCombo
+                                flat: true
+                                Layout.fillWidth: true
+                                textRole: "text"
+                                valueRole: "value"
+                                model: root.mirrorModel()
+                                currentIndex: root.indexOfMirror(model)
+                                onActivated: {
+                                    var m = model[currentIndex]
+                                    if (currentScreen)
+                                        display.setScreenMirroring(currentScreen, m.value, m.peer)
+                                }
                             }
                         }
 
-                        Text { text: qsTr("Scaling"); color: palette.text }
-                        ComboBox {
-                            flat: true
+                        // 分辨率 / 刷新率 / 缩放 / 旋转（被镜像时隐藏）
+                        GridLayout {
                             Layout.fillWidth: true
-                            textRole: "text"
-                            valueRole: "value"
-                            model: root.scaleModel()
-                            currentIndex: root.indexOfScale(model, currentScreen ? currentScreen.scale : 1.0)
-                            onActivated: {
-                                if (currentScreen && currentScreen.scale !== currentValue)
-                                    currentScreen.scale = currentValue
-                            }
-                        }
+                            visible: !root.isMirrored()
+                            columns: 2
+                            columnSpacing: 12
+                            rowSpacing: 8
 
-                        Text { text: qsTr("Rotation"); color: palette.text }
-                        ComboBox {
-                            flat: true
-                            Layout.fillWidth: true
-                            textRole: "text"
-                            valueRole: "value"
-                            model: root.rotateModel()
-                            currentIndex: root.indexOfRotate(model, currentScreen ? currentScreen.rotate : 1)
-                            onActivated: {
-                                if (currentScreen && currentScreen.rotate !== currentValue)
-                                    currentScreen.rotate = currentValue
+                            Text { text: qsTr("Resolution"); color: palette.text }
+                            ComboBox {
+                                flat: true
+                                Layout.fillWidth: true
+                                textRole: "text"
+                                valueRole: "value"
+                                model: root.resolutionModel()
+                                currentIndex: root.indexOfResolution(model, currentScreen ? currentScreen.currentResolution : Qt.size(0, 0))
+                                onActivated: {
+                                    if (currentScreen && currentScreen.currentResolution !== currentValue)
+                                        currentScreen.currentResolution = currentValue
+                                }
+                            }
+
+                            Text { text: qsTr("Refresh Rate"); color: palette.text }
+                            ComboBox {
+                                flat: true
+                                Layout.fillWidth: true
+                                textRole: "text"
+                                valueRole: "value"
+                                model: root.rateModel()
+                                currentIndex: root.indexOfRate(model, currentScreen ? currentScreen.currentRate : 0)
+                                onActivated: {
+                                    if (currentScreen && currentScreen.currentRate !== currentValue)
+                                        currentScreen.currentRate = currentValue
+                                }
+                            }
+
+                            Text { text: qsTr("Scaling"); color: palette.text }
+                            ComboBox {
+                                flat: true
+                                Layout.fillWidth: true
+                                textRole: "text"
+                                valueRole: "value"
+                                model: root.scaleModel()
+                                currentIndex: root.indexOfScale(model, currentScreen ? currentScreen.scale : 1.0)
+                                onActivated: {
+                                    if (currentScreen && currentScreen.scale !== currentValue)
+                                        currentScreen.scale = currentValue
+                                }
+                            }
+
+                            Text { text: qsTr("Rotation"); color: palette.text }
+                            ComboBox {
+                                flat: true
+                                Layout.fillWidth: true
+                                textRole: "text"
+                                valueRole: "value"
+                                model: root.rotateModel()
+                                currentIndex: root.indexOfRotate(model, currentScreen ? currentScreen.rotate : 1)
+                                onActivated: {
+                                    if (currentScreen && currentScreen.rotate !== currentValue)
+                                        currentScreen.rotate = currentValue
+                                }
                             }
                         }
                     }

@@ -37,11 +37,6 @@ DisplayModulePrivate::DisplayModulePrivate(DisplayModule *parent)
     m_scalePositionTimer->setSingleShot(true);
     m_scalePositionTimer->setInterval(300);
     q_ptr->connect(m_scalePositionTimer, &QTimer::timeout, q_ptr, [this]() {
-        if (m_model->displayMode() != EXTEND_MODE) {
-            m_pendingScalePosition.clear();
-            return;
-        }
-
         const auto monitors = m_model->monitorList();
         for (auto *monitor : m_pendingScalePosition.keys()) {
             if (!monitors.contains(monitor) || !monitor->enable()) {
@@ -67,12 +62,6 @@ void DisplayModulePrivate::init()
     });
     q_ptr->connect(m_model, &DisplayModel::primaryScreenChanged, q_ptr, [this]() {
         updatePrimary();
-    });
-    q_ptr->connect(m_model, &DisplayModel::displayModeChanged, q_ptr, [this]() {
-        m_scalePositionTimer->stop();
-        m_pendingScalePosition.clear();
-        updateVirtualScreens();
-        updateDisplayMode();
     });
     q_ptr->connect(m_model, &DisplayModel::virtualOutputChanged, q_ptr, [this]() {
         updateVirtualScreens();
@@ -234,9 +223,6 @@ void DisplayModulePrivate::updateMonitorList()
         q_ptr->connect(monitor, &Monitor::wChanged, q_ptr, updateVirtualScreensFun);
         q_ptr->connect(monitor, &Monitor::hChanged, q_ptr, updateVirtualScreensFun);
         q_ptr->connect(monitor, &Monitor::enableChanged, q_ptr, updateVirtualScreensFun);
-        q_ptr->connect(monitor, &Monitor::enableChanged, q_ptr, [this]() {
-            updateDisplayMode();
-        });
         q_ptr->connect(monitor, &Monitor::currentModeChanged, q_ptr, updateMaxGlobalScaleFun);
         q_ptr->connect(monitor, &Monitor::enableChanged, q_ptr, updateMaxGlobalScaleFun);
     }
@@ -269,33 +255,10 @@ void DisplayModulePrivate::updatePrimary()
 
 void DisplayModulePrivate::updateDisplayMode()
 {
-    QString displayMode = m_displayMode;
-    switch (m_model->displayMode()) {
-    case MERGE_MODE:
-        displayMode = "MERGE";
-        break;
-    case EXTEND_MODE:
-        displayMode = "EXTEND";
-        break;
-    case SINGLE_MODE:
-        for (auto screen : m_screens) {
-            if (screen->enable()) {
-                displayMode = screen->name();
-                break;
-            }
-        }
-        break;
-    default:
-        break;
-    }
-    // 非扩展模式时确保本地模型退出拼接（兼容快捷键等非控制中心触发的模式切换）
-    if (m_model->displayMode() != EXTEND_MODE && m_model->isConcatScreenMode()) {
-        m_model->setIsConcatScreenMode(false);
-        m_worker->setConcatScreenMode(false);
-    }
-
-    if (displayMode != m_displayMode) {
-        m_displayMode = displayMode;
+    // Always extended: mirroring is expressed per screen via output groups
+    // (COSMIC model) instead of a global MERGE/SINGLE/EXTEND mode.
+    if (m_displayMode != QLatin1String("EXTEND")) {
+        m_displayMode = QLatin1String("EXTEND");
         Q_EMIT q_ptr->displayModeChanged();
     }
     updateScreensFormRect();
@@ -413,7 +376,7 @@ QHash<Monitor *, QPair<int, int>> DisplayModulePrivate::buildMonitorPosition(con
 
 void DisplayModulePrivate::updateScale(DccScreen *item)
 {
-    if (!item || m_model->displayMode() != EXTEND_MODE) {
+    if (!item) {
         return;
     }
     QList<ScreenData *> tmpListItems;
@@ -482,23 +445,10 @@ QString DisplayModule::displayMode() const
 
 void DisplayModule::setDisplayMode(const QString &mode)
 {
-    int modeType = SINGLE_MODE;
-    QString name;
-    if (mode == "MERGE") {
-        modeType = MERGE_MODE;
-    } else if (mode == "EXTEND") {
-        modeType = EXTEND_MODE;
-    } else {
-        modeType = SINGLE_MODE;
-        name = mode;
-    }
     Q_D(DisplayModule);
-
-    if (d->m_model->isConcatScreenMode() && modeType != EXTEND_MODE) {
-        d->m_model->setIsConcatScreenMode(false);
-        d->m_worker->setConcatScreenMode(false);
-    }
-    d->m_worker->switchMode(modeType, name);
+    Q_UNUSED(mode)
+    // No global mode switch: mirroring is set per screen via
+    // setScreenMirroring().
 }
 
 bool DisplayModule::isX11() const
@@ -704,6 +654,26 @@ void DisplayModule::setConcatScreenMode(bool enable)
     d->setConcatScreenMode(enable);
 }
 
+void DisplayModule::setScreenMirroring(DccScreen *screen, const QString &mode, const QString &other)
+{
+    Q_D(DisplayModule);
+    if (!screen)
+        return;
+
+    Monitor *monitor = DccScreenPrivate::Private(screen)->monitor();
+    d->m_worker->setMonitorMirroring(monitor, mode, other);
+}
+
+void DisplayModule::setScreenEnable(DccScreen *screen, bool enable)
+{
+    Q_D(DisplayModule);
+    if (!screen)
+        return;
+
+    Monitor *monitor = DccScreenPrivate::Private(screen)->monitor();
+    d->m_worker->setMonitorEnable(monitor, enable);
+}
+
 void DisplayModule::saveChanges()
 {
     Q_D(DisplayModule);
@@ -788,7 +758,7 @@ void DisplayModule::applyChanged()
     }
     d->m_model->setmodeChanging(false);
     DccScreen *tmpPw = qobject_cast<DccScreen *>(sender());
-    if (!tmpPw || d_ptrDisplayModule->m_model->displayMode() != EXTEND_MODE) {
+    if (!tmpPw) {
         return;
     }
     // Fix BUG-345219: Adjust position to keep displays adjacent when resolution changes, without reordering

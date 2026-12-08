@@ -30,6 +30,7 @@ public:
     QString name() const;
     QString sourceUuid() const;
     QStringList mirrorUuids() const;
+    bool isDissolved() const;
 
     void setSource(const QString &uuid);
     void addOutput(const QString &uuid);
@@ -48,6 +49,7 @@ protected:
     QString mSourceUuid;
     QStringList mMirrorUuids;
     bool mInitialStateDone = false;
+    bool mDissolved = false;
 
 Q_SIGNALS:
     void nameChanged(const QString &name);

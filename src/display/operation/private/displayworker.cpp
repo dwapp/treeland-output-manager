@@ -144,141 +144,92 @@ void DisplayWorker::saveChanges()
     // protocol; there is no daemon-side config snapshot to save or rollback.
 }
 
-void DisplayWorker::switchMode(const int mode, const QString &name)
+void DisplayWorker::setMonitorMirroring(Monitor *monitor, const QString &mode, const QString &otherName)
 {
-    {
-        qCDebug(DdcDisplayWorker) << "switch mode" << mode << "target" << name;
-        auto updateDisplayModeFromCurrentState = [this]() {
-            updateOutputGroups();
-            updateTreelandDisplayMode();
-        };
+    if (!monitor)
+        return;
 
-        // dissolve all existing groups
-        if (m_outputGroupMgr) {
-            for (auto *group : m_outputGroupMgr->groups()) {
-                group->dissolve();
-            }
+    qCDebug(DdcDisplayWorker) << "set mirroring" << monitor->name() << mode << "peer" << otherName;
+
+    if (mode == QLatin1String("mirror")) {
+        // Mirror <other>: this output renders <other>'s content, so it must
+        // first leave whatever group it currently belongs to.
+        Monitor *source = monitorFromName(otherName);
+        if (!source || source == monitor) {
+            qCWarning(DdcDisplayWorker) << "cannot mirror: invalid source" << otherName;
+            return;
         }
+        if (!source->enable()) {
+            qCWarning(DdcDisplayWorker) << "cannot mirror: source disabled" << otherName;
+            return;
+        }
+        removeMonitorFromGroup(monitor);
+        // A source must not itself be mirroring someone else; if it was,
+        // detach it first. If it already heads a group, leave it so its
+        // existing mirrors stay intact (COSMIC's many-to-one).
+        if (mirroringState(source) == QLatin1String("mirror"))
+            removeMonitorFromGroup(source);
+        createMirrorGroup(source, { monitor });
+        return;
+    }
 
-        if (mode == MERGE_MODE) {
-            if (m_outputGroupMgr) {
-                QStringList outputNames;
-                for (auto it(m_wl_monitors.cbegin()); it != m_wl_monitors.cend(); ++it) {
-                    if (it.key()->name() == m_model->primary()) {
-                        outputNames.prepend(it.key()->name());
-                    } else {
-                        outputNames.append(it.key()->name());
-                    }
+    if (mode == QLatin1String("project")) {
+        // Project to <other>: <other> renders this output's content. This
+        // output stays wherever it is (typically heading its own group), and
+        // only the target joins its group.
+        Monitor *mirror = monitorFromName(otherName);
+        if (!mirror || mirror == monitor) {
+            qCWarning(DdcDisplayWorker) << "cannot project: invalid target" << otherName;
+            return;
+        }
+        if (!mirror->enable()) {
+            qCWarning(DdcDisplayWorker) << "cannot project: target disabled" << otherName;
+            return;
+        }
+        // If the target already mirrors a different source, detach it before
+        // joining this source's group. Likewise, if this output is itself
+        // mirroring someone else, it cannot head a group, so detach it first.
+        removeMonitorFromGroup(mirror);
+        if (mirroringState(monitor) == QLatin1String("mirror"))
+            removeMonitorFromGroup(monitor);
+        createMirrorGroup(monitor, { mirror });
+        return;
+    }
+
+    // "none": leave the group (if any) and re-enable this output so it exits
+    // copy mode and becomes a normal extension output again.
+    removeMonitorFromGroup(monitor);
+    if (m_outputMgr) {
+        auto *opCfg = m_outputMgr->createConfiguration();
+        if (opCfg) {
+            auto *head = m_wl_monitors.value(monitor);
+            auto *cfgHead = opCfg->enableHead(head);
+            if (cfgHead) {
+                OutputMode *preferMode = nullptr;
+                const auto modes = head->property(OutputHead::Modes).value<QList<OutputMode *>>();
+                for (auto *mode : modes) {
+                    preferMode = mode;
+                    if (mode->isPreferred())
+                        break;
                 }
-                if (outputNames.size() >= 2) {
-                    // Ensure every output has a uuid before creating the
-                    // group; otherwise unresolved mirrors would be sent as
-                    // empty strings and the group would be rejected. If any
-                    // uuid is still missing, defer the merge until uuidChanged.
-                    if (!createMergeGroup())
-                        m_pendingMerge = true;
-
-                    if (!m_outputMgr) {
-                        updateDisplayModeFromCurrentState();
-                        return;
-                    }
-
-                    auto *opCfg = m_outputMgr->createConfiguration();
-                    if (!opCfg) {
-                        updateDisplayModeFromCurrentState();
-                        return;
-                    }
-                    for (auto it(m_wl_monitors.cbegin()); it != m_wl_monitors.cend(); ++it) {
-                        auto *cfgHead = opCfg->enableHead(it.value());
-                        if (!cfgHead) {
-                            opCfg->deleteLater();
-                            updateDisplayModeFromCurrentState();
-                            return;
-                        }
-                        if (!it.key()->enable()) {
-                            OutputMode *preferMode = nullptr;
-                            for (auto *mode : it.value()->property(OutputHead::Modes).value<QList<OutputMode *>>()) {
-                                preferMode = mode;
-                                if (mode->isPreferred())
-                                    break;
-                            }
-                            if (preferMode)
-                                cfgHead->setMode(preferMode);
-                        }
-                    }
-                    connect(opCfg, &OutputConfiguration::succeeded, this, [this]() {
-                        // Retry the merge now that all heads are enabled and
-                        // (possibly) their uuids have arrived. If uuids are
-                        // still missing, uuidChanged will trigger the retry.
-                        if (!createMergeGroup())
-                            m_pendingMerge = true;
-                    });
-                    connect(opCfg, &OutputConfiguration::succeeded, opCfg, &QObject::deleteLater);
-                    connect(opCfg, &OutputConfiguration::failed, this, updateDisplayModeFromCurrentState);
-                    connect(opCfg, &OutputConfiguration::failed, opCfg, &QObject::deleteLater);
-                    connect(opCfg, &OutputConfiguration::canceled, this, updateDisplayModeFromCurrentState);
-                    connect(opCfg, &OutputConfiguration::canceled, opCfg, &QObject::deleteLater);
-                    opCfg->apply();
-                }
+                if (preferMode)
+                    cfgHead->setMode(preferMode);
             }
-        } else {
-            if (!m_outputMgr) {
-                updateDisplayModeFromCurrentState();
-                return;
-            }
-
-            auto *opCfg = m_outputMgr->createConfiguration();
-            if (!opCfg) {
-                updateDisplayModeFromCurrentState();
-                return;
-            }
-            m_model->setDisplayMode(mode);
-
-            for (auto it(m_wl_monitors.cbegin()); it != m_wl_monitors.cend(); ++it) {
-                switch (mode) {
-                case EXTEND_MODE: {
-                    qCDebug(DdcDisplayWorker) << "extend mode enables" << it.key()->name();
-                    auto *cfgHead = opCfg->enableHead(it.value());
-                    if (!cfgHead) {
-                        opCfg->deleteLater();
-                        updateDisplayModeFromCurrentState();
-                        return;
-                    }
-                    break;
-                }
-                case SINGLE_MODE: {
-                    if (it.key()->name() == name) {
-                        qCDebug(DdcDisplayWorker) << "single mode enables" << name;
-                        auto *cfgHead = opCfg->enableHead(it.value());
-                        if (!cfgHead) {
-                            opCfg->deleteLater();
-                            updateDisplayModeFromCurrentState();
-                            return;
-                        }
-                        OutputMode *preferMode = nullptr;
-                        for (auto *mode : it.value()->property(OutputHead::Modes).value<QList<OutputMode *>>()) {
-                            preferMode = mode;
-                            if (mode->isPreferred())
-                                break;
-                        }
-                        if (preferMode)
-                            cfgHead->setMode(preferMode);
-                    } else {
-                        opCfg->disableHead(it.value());
-                    }
-                    break;
-                }
-                default:
-                    break;
-                }
-            }
-
             connect(opCfg, &OutputConfiguration::succeeded, opCfg, &QObject::deleteLater);
             connect(opCfg, &OutputConfiguration::failed, opCfg, &QObject::deleteLater);
             connect(opCfg, &OutputConfiguration::canceled, opCfg, &QObject::deleteLater);
             opCfg->apply();
         }
     }
+}
+
+Monitor *DisplayWorker::monitorFromName(const QString &name) const
+{
+    for (auto it(m_wl_monitors.cbegin()); it != m_wl_monitors.cend(); ++it) {
+        if (it.key()->name() == name)
+            return it.key();
+    }
+    return nullptr;
 }
 
 void DisplayWorker::onWlMonitorListChanged()
@@ -375,6 +326,8 @@ void DisplayWorker::updateOutputGroups()
     const auto groups = m_outputGroupMgr->groups();
     QMap<QString, QStringList> virtualOutputMap;
     for (auto it = groups.cbegin(); it != groups.cend(); ++it) {
+        if (it.value()->isDissolved())
+            continue;
         // A group maps to one merged screen: the source output plus its
         // mirrors. Keeping the source in the list is what lets the UI fold
         // the whole group into a single DccScreen (mirrors lose their
@@ -392,75 +345,168 @@ void DisplayWorker::updateOutputGroups()
         virtualOutputMap.insert(it.key(), monitorNames);
     }
     m_model->setVirtualOutput(virtualOutputMap);
+    Q_EMIT mirroringChanged();
 }
 
-bool DisplayWorker::createMergeGroup()
+QString DisplayWorker::monitorUuid(Monitor *monitor) const
 {
-    if (!m_outputGroupMgr || !m_uuidHeadMgr)
+    if (!monitor || !m_uuidHeadMgr)
+        return {};
+    auto *head = m_wl_monitors.value(monitor);
+    return head ? m_uuidHeadMgr->uuidForHead(head->get()) : QString();
+}
+
+Monitor *DisplayWorker::monitorFromUuid(const QString &uuid) const
+{
+    if (uuid.isEmpty() || !m_uuidHeadMgr)
+        return nullptr;
+
+    auto *head = m_uuidHeadMgr->headForUuid(uuid);
+    if (!head)
+        return nullptr;
+
+    for (auto it(m_wl_monitors.cbegin()); it != m_wl_monitors.cend(); ++it) {
+        if (it.value()->get() == head)
+            return it.key();
+    }
+    return nullptr;
+}
+
+OutputGroup *DisplayWorker::groupForMonitor(Monitor *monitor) const
+{
+    if (!monitor || !m_outputGroupMgr)
+        return nullptr;
+
+    const QString uuid = monitorUuid(monitor);
+    if (uuid.isEmpty())
+        return nullptr;
+
+    const auto groups = m_outputGroupMgr->groups();
+    for (auto it = groups.cbegin(); it != groups.cend(); ++it) {
+        auto *group = it.value();
+        if (group->isDissolved())
+            continue;
+        if (group->sourceUuid() == uuid || group->mirrorUuids().contains(uuid))
+            return group;
+    }
+    return nullptr;
+}
+
+void DisplayWorker::removeMonitorFromGroup(Monitor *monitor)
+{
+    if (!monitor)
+        return;
+
+    auto *group = groupForMonitor(monitor);
+    if (!group)
+        return;
+
+    const QString uuid = monitorUuid(monitor);
+    const bool isSource = group->sourceUuid() == uuid;
+    const auto mirrors = group->mirrorUuids();
+
+    // Removing the source tears down the whole relationship, and removing the
+    // only mirror leaves an inert source-only group that would keep claiming
+    // its source; dissolve in both cases so every affected output becomes a
+    // normal extension output again. Otherwise just drop this one mirror.
+    if (isSource || (mirrors.size() <= 1 && mirrors.contains(uuid))) {
+        group->dissolve();
+        return;
+    }
+
+    group->removeOutput(uuid);
+    group->commit();
+}
+
+bool DisplayWorker::createMirrorGroup(Monitor *source, const QList<Monitor *> &mirrors)
+{
+    if (!source || !m_outputGroupMgr || !m_uuidHeadMgr)
         return false;
 
-    // Resolve source uuid (primary monitor) and mirror uuids. Every output
-    // must have a uuid: sending an empty uuid would be rejected (or worse,
-    // resolve to the wrong output), so bail out and retry from uuidChanged.
-    QString sourceUuid;
+    // The source may already head an existing group; attach new mirrors there
+    // so several outputs can mirror the same source (COSMIC's many-to-one).
+    auto *group = groupForMonitor(source);
+    const bool reuse = group && group->sourceUuid() == monitorUuid(source);
+    if (reuse) {
+        for (auto *mirror : mirrors) {
+            const QString uuid = monitorUuid(mirror);
+            if (uuid.isEmpty()) {
+                qCWarning(DdcDisplayWorker) << "Cannot add mirror: uuid not resolved for"
+                                            << mirror->name();
+                return false;
+            }
+            group->addOutput(uuid);
+        }
+        group->commit();
+        return true;
+    }
+
+    const QString sourceUuid = monitorUuid(source);
+    if (sourceUuid.isEmpty()) {
+        qCWarning(DdcDisplayWorker) << "Cannot create mirror group: source uuid not resolved for"
+                                    << source->name();
+        return false;
+    }
+
     QStringList mirrorUuids;
-    for (auto it(m_wl_monitors.cbegin()); it != m_wl_monitors.cend(); ++it) {
-        const QString uuid = m_uuidHeadMgr->uuidForHead(it.value()->get());
+    for (auto *mirror : mirrors) {
+        const QString uuid = monitorUuid(mirror);
         if (uuid.isEmpty()) {
-            qCDebug(DdcDisplayWorker) << "Cannot create merge group: uuid not resolved for"
-                                      << it.key()->name();
+            qCWarning(DdcDisplayWorker) << "Cannot create mirror group: uuid not resolved for"
+                                        << mirror->name();
             return false;
         }
-        if (it.key()->name() == m_model->primary()) {
-            sourceUuid = uuid;
-        } else {
-            mirrorUuids.append(uuid);
-        }
+        mirrorUuids.append(uuid);
     }
 
-    if (sourceUuid.isEmpty()) {
-        qCWarning(DdcDisplayWorker) << "Cannot create merge group: source uuid not resolved";
-        return false;
-    }
-
-    auto *group = m_outputGroupMgr->createGroup(sourceUuid);
+    group = m_outputGroupMgr->createGroup(sourceUuid);
     if (!group)
         return false;
 
-    // After initial state is received, add mirror outputs and commit.
     connect(group, &OutputGroup::initialStateDone, this, [group, mirrorUuids]() {
         for (const auto &uuid : mirrorUuids)
             group->addOutput(uuid);
         group->commit();
     });
 
-    m_model->setDisplayMode(MERGE_MODE);
     return true;
 }
 
-void DisplayWorker::updateTreelandDisplayMode()
+QString DisplayWorker::mirroringState(Monitor *monitor) const
 {
-    if (m_outputGroupMgr) {
-        // Copy mode is engaged whenever a group holds at least two screens:
-        // a source plus one or more mirrors.
-        const auto groups = m_outputGroupMgr->groups();
-        for (auto *group : groups) {
-            const int screenCount = group->mirrorUuids().size()
-                + (group->sourceUuid().isEmpty() ? 0 : 1);
-            if (screenCount >= 2) {
-                m_model->setDisplayMode(MERGE_MODE);
-                return;
-            }
-        }
-    }
+    if (!monitor)
+        return QLatin1String("none");
 
-    int enabledCount = 0;
-    for (auto *monitor : m_model->monitorList()) {
-        if (monitor->enable())
-            ++enabledCount;
-    }
+    auto *group = groupForMonitor(monitor);
+    if (!group)
+        return QLatin1String("none");
 
-    m_model->setDisplayMode(enabledCount == 1 && m_model->monitorList().size() > 1 ? SINGLE_MODE : EXTEND_MODE);
+    const QString uuid = monitorUuid(monitor);
+    if (group->sourceUuid() == uuid)
+        return QLatin1String("project");
+    if (group->mirrorUuids().contains(uuid))
+        return QLatin1String("mirror");
+    return QLatin1String("none");
+}
+
+QString DisplayWorker::mirroringPeer(Monitor *monitor) const
+{
+    if (!monitor)
+        return {};
+
+    auto *group = groupForMonitor(monitor);
+    if (!group)
+        return {};
+
+    const QString uuid = monitorUuid(monitor);
+    if (group->mirrorUuids().contains(uuid))
+        return uuidToMonitorName(group->sourceUuid());
+    if (group->sourceUuid() == uuid && !group->mirrorUuids().isEmpty()) {
+        // Source of a live group: report its first mirror as the "Project to"
+        // peer so the UI can highlight the active Project-to target.
+        return uuidToMonitorName(group->mirrorUuids().first());
+    }
+    return {};
 }
 
 void DisplayWorker::onBrightnessChanged(ColorControl *colorControl, double brightness)
@@ -521,7 +567,6 @@ void DisplayWorker::onOutputGroupManagerActive()
             this,
             [this]() {
                 updateOutputGroups();
-                updateTreelandDisplayMode();
             });
     connect(m_outputGroupMgr,
             &OutputGroupManager::groupRemoved,
@@ -533,7 +578,6 @@ void DisplayWorker::onOutputGroupManagerActive()
             this,
             [this]() {
                 updateOutputGroups();
-                updateTreelandDisplayMode();
             });
 }
 
@@ -541,14 +585,12 @@ void DisplayWorker::onGroupAdded(const QString &name)
 {
     Q_UNUSED(name)
     updateOutputGroups();
-    updateTreelandDisplayMode();
 }
 
 void DisplayWorker::onGroupRemoved(const QString &name)
 {
     Q_UNUSED(name)
     updateOutputGroups();
-    updateTreelandDisplayMode();
 }
 
 void DisplayWorker::onUuidHeadMgrActive()
@@ -575,7 +617,6 @@ void DisplayWorker::onWlOutputManagerDone()
 {
     onWlMonitorListChanged();
 
-    updateTreelandDisplayMode();
     updatePrimaryOutput();
 }
 
@@ -693,7 +734,7 @@ void DisplayWorker::setMonitorRotate(Monitor *mon, const quint16 rotate)
                 continue;
             }
             auto *cfgHead = opCfg->enableHead(it.value());
-            if (m_model->displayMode() == MERGE_MODE || it.key() == mon) {
+            if (it.key() == mon) {
                 cfgHead->setTransform(dccRotate2wl(rotate));
             }
         }
@@ -733,6 +774,30 @@ void DisplayWorker::setPrimary(const QString &name)
 
 void DisplayWorker::setMonitorEnable(Monitor *monitor, const bool enable)
 {
+    if (!monitor)
+        return;
+
+    // Guard: the last enabled output cannot be disabled. Only the source (or
+    // a lone extension) output keeps the desktop alive; mirrors never count.
+    if (!enable) {
+        int enabledCount = 0;
+        for (auto it(m_wl_monitors.cbegin()); it != m_wl_monitors.cend(); ++it) {
+            if (it.key()->enable())
+                ++enabledCount;
+        }
+        if (enabledCount <= 1 && monitor->enable()) {
+            qCWarning(DdcDisplayWorker) << "refusing to disable last enabled output"
+                                        << monitor->name();
+            return;
+        }
+    }
+
+    if (enable) {
+        // Re-enabling a mirror pulls it out of copy mode first, matching
+        // COSMIC's Mirroring::Disable semantics.
+        removeMonitorFromGroup(monitor);
+    }
+
     {
         auto *opCfg = m_outputMgr ? m_outputMgr->createConfiguration() : nullptr;
         if (!opCfg)
@@ -1026,7 +1091,6 @@ void DisplayWorker::wlMonitorAdded(OutputHead *head)
             break;
         case OutputHead::Enabled:
             mon->setMonitorEnable(head->property(OutputHead::Enabled).toBool());
-            updateTreelandDisplayMode();
             break;
         case OutputHead::Make:
             mon->setManufacturer(head->property(OutputHead::Make).toString());
@@ -1216,11 +1280,6 @@ void DisplayWorker::onUuidChanged()
 
     if (!m_pendingPrimaryName.isEmpty())
         setPrimary(m_pendingPrimaryName);
-
-    // A merge request was deferred because some uuid had not arrived yet;
-    // retry it now that a new uuid has been received.
-    if (m_pendingMerge && createMergeGroup())
-        m_pendingMerge = false;
 }
 
 QString DisplayWorker::uuidToMonitorName(const QString &uuid) const

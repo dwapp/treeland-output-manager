@@ -14,10 +14,9 @@
 #include "types/touchscreeninfolist_v2.h"
 #include "types/touchscreenmap.h"
 
-#define CUSTOM_MODE 0
-#define MERGE_MODE 1
-#define EXTEND_MODE 2
-#define SINGLE_MODE 3
+// The old CUSTOM/MERGE/EXTEND/SINGLE display-mode constants were removed with
+// the COSMIC interaction model: the compositor is always in extension mode,
+// and mirroring is expressed per screen via treeland output groups.
 
 namespace dccV25 {
 
@@ -35,7 +34,6 @@ public:
     double monitorScale(Monitor *moni);
     inline int screenHeight() const { return m_screenHeight; }
     inline int screenWidth() const { return m_screenWidth; }
-    inline int displayMode() const { return m_mode; }
     inline double uiScale() const { return m_uiScale; }
     inline double minimumBrightnessScale() const { return m_minimumBrightnessScale; }
     inline const QString primary() const { return m_primary; }
@@ -112,7 +110,6 @@ public:
 Q_SIGNALS:
     void screenHeightChanged(const int h) const;
     void screenWidthChanged(const int w) const;
-    void displayModeChanged(const int mode) const;
     void uiScaleChanged(const double scale) const;
     void minimumBrightnessScaleChanged(const double) const;
     void primaryScreenChanged(const QString &primary) const;
@@ -145,7 +142,6 @@ Q_SIGNALS:
 private Q_SLOTS:
     void setScreenHeight(const int h);
     void setScreenWidth(const int w);
-    void setDisplayMode(const int mode);
     void setUIScale(const double scale);
     void setMinimumBrightnessScale(const double scale);
     void setPrimary(const QString &primary);
@@ -158,7 +154,6 @@ private Q_SLOTS:
 private:
     int m_screenHeight;
     int m_screenWidth;
-    int m_mode {-1};
     int m_colorTemperature {0}; //当前色温对应的颜色值
     int m_adjustCCTMode {0}; //当前自动调节色温模式   0  不开启      1  自动调节    2 手动调节
     double m_uiScale;

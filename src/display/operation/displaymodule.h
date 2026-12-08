@@ -75,6 +75,11 @@ public Q_SLOTS:
     void applySettings(QList<QObject *> listItems, qreal scale);
     void applyChanged(); // 修改分辨率、方向时，要重新处理下拼接
     Q_INVOKABLE void setConcatScreenMode(bool enable);
+    // Enable/disable one screen. Disabling the last enabled screen is refused.
+    Q_INVOKABLE void setScreenEnable(DccScreen *screen, bool enable);
+    // Per-screen mirroring (COSMIC model): mode is "none", "mirror" or
+    // "project"; other is the peer DccScreen name (unused for "none").
+    Q_INVOKABLE void setScreenMirroring(DccScreen *screen, const QString &mode, const QString &other);
 
 Q_SIGNALS:
     void virtualScreensChanged();

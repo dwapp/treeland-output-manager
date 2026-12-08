@@ -24,6 +24,7 @@ struct wl_output;
 class QScreen;
 
 class OutputHead;
+class OutputGroup;
 class OutputManager;
 class TreeLandOutputManager;
 class TreelandOutputUuidHead;
@@ -45,11 +46,18 @@ public:
 
     DisplayModel *model() const;
 
+    // Per-screen mirroring state exposed to the UI:
+    //   "none"    - this output neither mirrors nor is mirrored;
+    //   "mirror"  - this output mirrors `mirroringPeer()`;
+    //   "project" - some output(s) mirror this output.
+    QString mirroringState(Monitor *monitor) const;
+    QString mirroringPeer(Monitor *monitor) const;
+
 public Q_SLOTS:
     void saveChanges();
-    void switchMode(const int mode, const QString &name);
     void setPrimary(const QString &name);
     void setMonitorEnable(Monitor *monitor, const bool enable);
+    void setMonitorMirroring(Monitor *monitor, const QString &mode, const QString &otherName);
     void applyChanges();
     void setColorTemperatureEnabled(bool enabled);
     void setColorTemperature(int pos);
@@ -104,9 +112,14 @@ private:
 
     void updateControl();
     void updatePrimaryOutput();
-    void updateTreelandDisplayMode();
-    bool createMergeGroup();
     QString uuidToMonitorName(const QString &uuid) const;
+
+    QString monitorUuid(Monitor *monitor) const;
+    Monitor *monitorFromName(const QString &name) const;
+    Monitor *monitorFromUuid(const QString &uuid) const;
+    OutputGroup *groupForMonitor(Monitor *monitor) const;
+    void removeMonitorFromGroup(Monitor *monitor);
+    bool createMirrorGroup(Monitor *source, const QList<Monitor *> &mirrors);
 
     uint32_t toColorTemp(int pos);
     int toColorTempPos(uint32_t kelvin);
@@ -118,6 +131,9 @@ private:
 Q_SIGNALS:
     void requestUpdateModeList();
     void videoThumbnailReady(const QString &videoPath, const QString &thumbnailPath);
+    // Emitted whenever output groups change, so screens can refresh their
+    // per-screen mirroring state.
+    void mirroringChanged();
 
 private:
     struct ColorControlContext
@@ -139,7 +155,6 @@ private:
     QMap<Monitor *, OutputHead *> m_wl_monitors;
     QMap<Monitor *, ColorControlContext> m_control_monitors;
     QString m_pendingPrimaryName;
-    bool m_pendingMerge = false;
 #if GAMMA_SUPPORT
     QMap<Monitor *, DFL::GammaEffects *> *m_wl_gammaEffects;
     QMap<Monitor *, DFL::GammaEffectsConfig *> *m_wl_gammaConfig;
