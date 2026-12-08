@@ -69,7 +69,6 @@ public:
 
 public Q_SLOTS:
     void saveChanges();
-    void resetBackup();
 
     void adsorptionScreen(QList<QObject *> listItems, QObject *pw, qreal scale);
     void executemultiScreenAlgo(QList<QObject *> listItems, QObject *pw, qreal scale);

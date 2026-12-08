@@ -4,7 +4,6 @@
 
 #include "displaymodule.h"
 
-#include "treelandutils.h"
 #include "dccscreen.h"
 #include "private/concatscreen.h"
 #include "private/dccscreen_p.h"
@@ -20,6 +19,7 @@
 #include <QRect>
 #include <QRegularExpression>
 #include <QThread>
+#include <QTimer>
 
 namespace dccV25 {
 static const QString DEFAULT_TIME_FORMAT = "hh:mm";
@@ -61,20 +61,16 @@ void DisplayModulePrivate::init()
 {
     m_worker->active();
     q_ptr->connect(m_model, &DisplayModel::monitorListChanged, [this]() {
-        if (isTreeland()) {
-            m_scalePositionTimer->stop();
-            m_pendingScalePosition.clear();
-        }
+        m_scalePositionTimer->stop();
+        m_pendingScalePosition.clear();
         updateMonitorList();
     });
     q_ptr->connect(m_model, &DisplayModel::primaryScreenChanged, q_ptr, [this]() {
         updatePrimary();
     });
     q_ptr->connect(m_model, &DisplayModel::displayModeChanged, q_ptr, [this]() {
-        if (isTreeland()) {
-            m_scalePositionTimer->stop();
-            m_pendingScalePosition.clear();
-        }
+        m_scalePositionTimer->stop();
+        m_pendingScalePosition.clear();
         updateVirtualScreens();
         updateDisplayMode();
     });
@@ -442,14 +438,8 @@ void DisplayModulePrivate::updateScale(DccScreen *item)
     auto monitorPosition = buildMonitorPosition(tmpListItems);
     m_worker->updateMonitorPosition(monitorPosition);
     qDeleteAll(tmpListItems);
-    if (isTreeland()) {
-        m_pendingScalePosition = monitorPosition;
-        m_scalePositionTimer->start();
-    } else {
-        QTimer::singleShot(300, q_ptr, [this, monitorPosition] {
-            m_worker->setMonitorPosition(monitorPosition);
-        });
-    }
+    m_pendingScalePosition = monitorPosition;
+    m_scalePositionTimer->start();
 }
 
 DisplayModule::DisplayModule(QObject *parent)
@@ -513,7 +503,7 @@ void DisplayModule::setDisplayMode(const QString &mode)
 
 bool DisplayModule::isX11() const
 {
-    return !isTreeland();
+    return false;
 }
 
 qreal DisplayModule::globalScale() const
@@ -544,7 +534,7 @@ bool DisplayModule::colorTemperatureSupported() const
 {
     Q_D(const DisplayModule);
     // Treeland uses its own color-control protocol instead of the daemon gamma path.
-    return isTreeland() || d->m_model->redshiftIsValid();
+    return true;
 }
 
 bool DisplayModule::colorTemperatureEnabled() const
@@ -718,12 +708,6 @@ void DisplayModule::saveChanges()
 {
     Q_D(DisplayModule);
     d->m_worker->saveChanges();
-}
-
-void DisplayModule::resetBackup()
-{
-    Q_D(DisplayModule);
-    d->m_worker->resetBackup();
 }
 
 void DisplayModule::adsorptionScreen(QList<QObject *> listItems, QObject *pw, qreal scale)

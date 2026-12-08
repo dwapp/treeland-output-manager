@@ -4,7 +4,7 @@
 #ifndef MONITOR_H
 #define MONITOR_H
 
-#include "monitordbusproxy.h"
+#include "types/resolutionlist.h"
 
 #include <QObject>
 #include <QScreen>

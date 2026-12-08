@@ -3,7 +3,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "dccscreen.h"
 
-#include "treelandutils.h"
 #include "private/dccscreen_p.h"
 #include "private/displaymodel.h"
 #include "private/displayworker.h"
@@ -130,10 +129,8 @@ void DccScreenPrivate::setMonitors(QList<Monitor *> monitors)
     q_ptr->connect(monitor(), &Monitor::enableChanged, q_ptr, &DccScreen::enableChanged);
     q_ptr->connect(monitor(), &Monitor::rotateChanged, q_ptr, &DccScreen::rotateChanged);
     q_ptr->connect(monitor(), &Monitor::rotateChanged, q_ptr, [this]() {
-        if (isTreeland()) {
-            Q_EMIT q_ptr->widthChanged();
-            Q_EMIT q_ptr->heightChanged();
-        }
+        Q_EMIT q_ptr->widthChanged();
+        Q_EMIT q_ptr->heightChanged();
     });
     q_ptr->connect(monitor(), &Monitor::scaleChanged, q_ptr, &DccScreen::scaleChanged);
     q_ptr->connect(monitor(), &Monitor::scaleChanged, q_ptr, &DccScreen::widthChanged);
@@ -185,7 +182,6 @@ QList<Monitor *> DccScreenPrivate::monitors()
 
 void DccScreenPrivate::setMode(QSize resolution, double rate)
 {
-    m_worker->backupConfig();
     for (auto monitor : m_monitors) {
         quint32 id = 0;
         for (auto mode : monitor->modeList()) {
@@ -209,7 +205,6 @@ void DccScreenPrivate::setMode(QSize resolution, double rate)
 
 void DccScreenPrivate::setRotate(uint rotate)
 {
-    m_worker->backupConfig();
     for (auto monitor : m_monitors) {
         m_worker->setMonitorRotate(monitor, rotate);
     }
@@ -218,7 +213,6 @@ void DccScreenPrivate::setRotate(uint rotate)
 
 void DccScreenPrivate::setFillMode(const QString &fileMode)
 {
-    m_worker->backupConfig();
     for (auto monitor : m_monitors) {
         m_worker->setCurrentFillMode(monitor, fileMode);
     }
@@ -355,9 +349,6 @@ int DccScreen::y() const
 int DccScreen::width() const
 {
     const auto *monitor = d_ptrDccScreen->monitor();
-    if (!isTreeland()) {
-        return monitor->scale() > 0 ? (monitor->w() / monitor->scale()) : monitor->w();
-    }
     const bool rotated = monitor->rotate() == Monitor::Rotation90 || monitor->rotate() == Monitor::Rotation270;
     const int width = rotated ? monitor->h() : monitor->w();
     return monitor->scale() > 0 ? qRound(width / monitor->scale()) : width;
@@ -366,9 +357,6 @@ int DccScreen::width() const
 int DccScreen::height() const
 {
     const auto *monitor = d_ptrDccScreen->monitor();
-    if (!isTreeland()) {
-        return monitor->scale() > 0 ? (monitor->h() / monitor->scale()) : monitor->h();
-    }
     const bool rotated = monitor->rotate() == Monitor::Rotation90 || monitor->rotate() == Monitor::Rotation270;
     const int height = rotated ? monitor->w() : monitor->h();
     return monitor->scale() > 0 ? qRound(height / monitor->scale()) : height;

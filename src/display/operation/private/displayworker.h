@@ -4,7 +4,6 @@
 #ifndef DISPLAYWORKER_H
 #define DISPLAYWORKER_H
 
-#include "displaydbusproxy.h"
 #include "monitor.h"
 
 #include <dtkcore_global.h>
@@ -13,7 +12,6 @@
 #include <QMap>
 #include <QObject>
 #include <QPointer>
-#include <QTimer>
 
 #define GAMMA_SUPPORT false
 /*
@@ -80,15 +78,7 @@ public Q_SLOTS:
     void setConcatScreenMode(bool enable);
     void updateConcatScreenMode();
 
-    void backupConfig();
-    void clearBackup();
-    void resetBackup();
-
 private Q_SLOTS:
-    void onMonitorListChanged(const QList<QDBusObjectPath> &mons);
-    void onMonitorsBrightnessChanged(const BrightnessMap &brightness);
-    void onGetScaleFinished(QDBusPendingCallWatcher *w);
-    void onGetScreenScalesFinished(QDBusPendingCallWatcher *w);
 
     // for wlroots-based compositors
     void onOutputManagerActive();
@@ -100,8 +90,6 @@ private Q_SLOTS:
     void onGroupRemoved(const QString &name);
     void onWlOutputManagerDone();
     void onWlMonitorListChanged();
-    void updateWallpaper();
-    void updateMonitorWallpaper(Monitor *mon);
     void updateWallpaperFromWayland();
     void ensureWallpaperContext(QScreen *screen);
     void onWallpaperChanged(const QString &fileSource, uint32_t sourceType, uint32_t role);
@@ -112,9 +100,6 @@ private Q_SLOTS:
     void onUuidChanged();
 
 private:
-    void monitorAdded(const QString &path);
-    void monitorRemoved(const QString &path);
-
     // for wlroots-based compositors
     void wlMonitorAdded(OutputHead *head);
     void wlMonitorRemoved(OutputHead *head);
@@ -126,7 +111,6 @@ private:
     void updatePrimaryOutput();
     void updateTreelandDisplayMode();
     bool createMergeGroup();
-    void initAutoBacklight();
     QString uuidToMonitorName(const QString &uuid) const;
 
     uint32_t toColorTemp(int pos);
@@ -147,8 +131,6 @@ private:
     };
 
     DisplayModel *m_model;
-    DisplayDBusProxy *m_displayInter;
-    QMap<Monitor *, MonitorDBusProxy *> m_monitors;
 
     // for wlroots-based compositors
     OutputManager *m_outputMgr { nullptr };
@@ -168,12 +150,7 @@ private:
     QMap<Monitor *, DFL::GammaEffectsConfig *> *m_wl_gammaConfig;
 #endif
 
-    double m_currentScale;
-    bool m_updateScale;
-    QTimer *m_timer;
     DTK_CORE_NAMESPACE::DConfig *m_dconfig;
-    QString m_displayConfig;
-
     DTK_CORE_NAMESPACE::DConfig *m_displayDConf;
     int m_tcMaxValue;
     int m_tcMinValue;

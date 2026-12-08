@@ -11,19 +11,16 @@
 #include <OutputGroupManager.h>
 #include <WallpaperManager.h>
 #include <TreelandOutputUuidHead.h>
-#include <treelandutils.h>
 #include <QtGui/qguiapplication_platform.h>
 #include <QtGui/qscreen_platform.h>
 #include <dconfig.h>
 
 #include <QDateTime>
-#include <QDBusPendingCallWatcher>
 #include <QDebug>
 #include <QFile>
 #include <QFileInfo>
 #include <QDir>
 #include <QGuiApplication>
-#include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QLoggingCategory>
@@ -34,7 +31,6 @@
 
 Q_LOGGING_CATEGORY(DdcDisplayWorker, "dcc-display-worker")
 
-const QString DisplayInterface("org.deepin.dde.Display1");
 static const QString EyeProtectionConfig = "/usr/share/dde-wloutput-daemon/eyeprotection.xml";
 static const QString SysLiveWallpaperDir = "/usr/share/wallpapers/deepin-livewallpapers";
 
@@ -66,15 +62,10 @@ static wl_output *wlOutputFromQScreen(QScreen *screen)
     return native ? native->output() : nullptr;
 }
 
-Q_DECLARE_METATYPE(QList<QDBusObjectPath>)
 using namespace dccV25;
-
 DisplayWorker::DisplayWorker(DisplayModel *model, QObject *parent, bool isSync)
     : QObject(parent)
     , m_model(model)
-    , m_displayInter(new DisplayDBusProxy(this))
-    , m_updateScale(false)
-    , m_timer(new QTimer(this))
     , m_dconfig(DTK_CORE_NAMESPACE::DConfig::create("org.deepin.dde.control-center", QStringLiteral("org.deepin.dde.control-center.display"), QString(), this))
     , m_displayDConf(DTK_CORE_NAMESPACE::DConfig::create("org.deepin.dde.daemon", QStringLiteral("org.deepin.Display"), QString(), this))
     , m_tcMaxValue(6500)
@@ -83,46 +74,12 @@ DisplayWorker::DisplayWorker(DisplayModel *model, QObject *parent, bool isSync)
 {
     // NOTE: what will it be used?
     Q_UNUSED(isSync)
-    m_timer->setSingleShot(true);
-    m_timer->setInterval(200);
     initCTMData();
     if (m_displayDConf && m_displayDConf->keyList().contains("defaultTemperatureManual")){
         m_defaultMode = m_displayDConf->value("defaultTemperatureManual").toInt();
     }
 
-    if (isTreeland()) {
-        QMetaObject::invokeMethod(this, "initTreeland", Qt::QueuedConnection);
-    } else {
-        connect(m_displayInter, &DisplayDBusProxy::WallpaperURlsChanged, this, &DisplayWorker::updateWallpaper);
-        connect(m_displayInter, &DisplayDBusProxy::WorkspaceSwitched, this, &DisplayWorker::updateWallpaper);
-        connect(m_displayInter, &DisplayDBusProxy::MonitorsChanged, this, &DisplayWorker::onMonitorListChanged);
-        connect(m_displayInter, &DisplayDBusProxy::BrightnessChanged, this, &DisplayWorker::onMonitorsBrightnessChanged);
-        connect(m_displayInter, &DisplayDBusProxy::BrightnessChanged, model, &DisplayModel::setBrightnessMap);
-        connect(m_displayInter, &DisplayDBusProxy::TouchscreensV2Changed, model, &DisplayModel::setTouchscreenList);
-        connect(m_displayInter, &DisplayDBusProxy::TouchMapChanged, model, &DisplayModel::setTouchMap);
-        connect(m_displayInter, &DisplayDBusProxy::ScreenHeightChanged, model, &DisplayModel::setScreenHeight);
-        connect(m_displayInter, &DisplayDBusProxy::ScreenWidthChanged, model, &DisplayModel::setScreenWidth);
-        connect(m_displayInter, &DisplayDBusProxy::DisplayModeChanged, model, &DisplayModel::setDisplayMode);
-        connect(m_displayInter, &DisplayDBusProxy::MaxBacklightBrightnessChanged, model, &DisplayModel::setmaxBacklightBrightness);
-        connect(m_displayInter, &DisplayDBusProxy::SupportColorTemperatureChanged, model, &DisplayModel::setRedshiftIsValid);
-        connect(m_displayInter, &DisplayDBusProxy::ColorTemperatureEnabledChanged, model, &DisplayModel::setColorTemperatureEnabled);
-        connect(m_displayInter, &DisplayDBusProxy::ColorTemperatureModeChanged, model, &DisplayModel::setAdjustCCTmode);
-        connect(m_displayInter, &DisplayDBusProxy::ColorTemperatureManualChanged, this, [this](int kelvin) {
-            m_model->setColorTemperature(toColorTempPos(kelvin));
-        });
-        connect(m_displayInter, &DisplayDBusProxy::CustomColorTempTimePeriodChanged, model, &DisplayModel::setCustomColorTempTimePeriod);
-        connect(m_displayInter, static_cast<void (DisplayDBusProxy::*)(const QString &) const>(&DisplayDBusProxy::PrimaryChanged), model, &DisplayModel::setPrimary);
-
-        // concat screen
-        connect(m_displayInter, &DisplayDBusProxy::ConcatScreenChanged, model, &DisplayModel::setIsConcatScreenMode);
-
-        // display redSfit/autoLight
-        connect(m_displayInter, &DisplayDBusProxy::HasAmbientLightSensorChanged, m_model, &DisplayModel::autoLightAdjustVaildChanged);
-        connect(m_timer, &QTimer::timeout, this, [this] {
-            m_displayInter->ApplyChanges().waitForFinished();
-            m_displayInter->Save().waitForFinished();
-        });
-    }
+    QMetaObject::invokeMethod(this, "initTreeland", Qt::QueuedConnection);
 
     connect(this, &DisplayWorker::videoThumbnailReady, this, [this](const QString &videoPath, const QString &thumbnailPath) {
         const auto monitors = m_videoWallpaperMonitors.take(videoPath);
@@ -138,8 +95,6 @@ DisplayWorker::DisplayWorker(DisplayModel *model, QObject *parent, bool isSync)
 
 DisplayWorker::~DisplayWorker()
 {
-    qDeleteAll(m_monitors.keys());
-    qDeleteAll(m_monitors.values());
 }
 
 void DisplayWorker::initTreeland()
@@ -182,55 +137,17 @@ void DisplayWorker::active()
     bool valid = false;
     const double minimum = m_dconfig->value("minBrightnessValue", 0.1).toDouble(&valid);
     m_model->setMinimumBrightnessScale(valid ? minimum : 0.1);
-
-    if (!isTreeland()) {
-        //    m_model->setAllowEnableMultiScaleRatio(
-        //        valueByQSettings<bool>(DCC_CONFIG_FILES,
-        //                               "Display",
-        //                               "AllowEnableMultiScaleRatio",
-        //                               false));
-
-        QDBusPendingCallWatcher *screenscaleswatcher = new QDBusPendingCallWatcher(m_displayInter->GetScreenScaleFactors(), this);
-        connect(screenscaleswatcher, &QDBusPendingCallWatcher::finished, this, &DisplayWorker::onGetScreenScalesFinished);
-
-        onMonitorsBrightnessChanged(m_displayInter->brightness());
-        m_model->setBrightnessMap(m_displayInter->brightness());
-        onMonitorListChanged(m_displayInter->monitors());
-
-        m_model->setDisplayMode(m_displayInter->displayMode());
-        m_model->setTouchscreenList(m_displayInter->touchscreensV2());
-        m_model->setTouchMap(m_displayInter->touchMap());
-        m_model->setPrimary(m_displayInter->primary());
-        m_model->setScreenHeight(m_displayInter->screenHeight());
-        m_model->setScreenWidth(m_displayInter->screenWidth());
-        m_model->setAdjustCCTmode(m_displayInter->colorTemperatureMode());
-        m_model->setColorTemperatureEnabled(m_displayInter->colorTemperatureEnabled());
-        m_model->setColorTemperature(toColorTempPos(m_displayInter->colorTemperatureManual()));
-        m_model->setCustomColorTempTimePeriod(m_displayInter->customColorTempTimePeriod());
-        m_model->setmaxBacklightBrightness(m_displayInter->maxBacklightBrightness());
-        m_model->setAutoLightAdjustIsValid(m_displayInter->hasAmbientLightSensor());
-
-        // 初始化自动亮度
-        initAutoBacklight();
-
-        m_model->setRedshiftIsValid(m_displayInter->supportColorTemperature());
-        //    m_model->setResolutionRefreshEnable(m_dccSettings->get(GSETTINGS_SHOW_MUTILSCREEN).toBool());
-        //    m_model->setBrightnessEnable(m_dccSettings->get(GSETTINGS_BRIGHTNESS_ENABLE).toBool());
-    }
 }
 
 void DisplayWorker::saveChanges()
 {
-    clearBackup();
-    m_displayInter->Save().waitForFinished();
-    if (m_updateScale)
-        setUiScale(m_currentScale);
-    m_updateScale = false;
+    // Treeland config is applied immediately via the wlr-output-management
+    // protocol; there is no daemon-side config snapshot to save or rollback.
 }
 
 void DisplayWorker::switchMode(const int mode, const QString &name)
 {
-    if (isTreeland()) {
+    {
         qCDebug(DdcDisplayWorker) << "switch mode" << mode << "target" << name;
         auto updateDisplayModeFromCurrentState = [this]() {
             updateOutputGroups();
@@ -362,33 +279,7 @@ void DisplayWorker::switchMode(const int mode, const QString &name)
             connect(opCfg, &OutputConfiguration::canceled, opCfg, &QObject::deleteLater);
             opCfg->apply();
         }
-    } else {
-        m_displayInter->SwitchMode(static_cast<uchar>(mode), name).waitForFinished();
     }
-}
-
-void DisplayWorker::onMonitorListChanged(const QList<QDBusObjectPath> &mons)
-{
-    QList<QString> ops;
-    for (const auto *mon : m_monitors.keys())
-        ops << mon->path();
-
-    qCDebug(DdcDisplayWorker) << mons.size();
-    QList<QString> pathList;
-    for (const auto &op : mons) {
-        const QString path = op.path();
-        pathList << path;
-        if (!ops.contains(path))
-            monitorAdded(path);
-    }
-
-    for (const auto &op : ops)
-        if (!pathList.contains(op))
-            monitorRemoved(op);
-
-    // 切换显示器后读取缩放配置，生效方式仍由原有 XSettings 服务处理。
-    QDBusPendingCallWatcher *scalewatcher = new QDBusPendingCallWatcher(m_displayInter->GetScaleFactor(), this);
-    connect(scalewatcher, &QDBusPendingCallWatcher::finished, this, &DisplayWorker::onGetScaleFinished);
 }
 
 void DisplayWorker::onWlMonitorListChanged()
@@ -414,22 +305,6 @@ void DisplayWorker::onWlMonitorListChanged()
         }
     }
     updateControl();
-}
-
-void DisplayWorker::updateWallpaper()
-{
-    for (auto it(m_monitors.cbegin()); it != m_monitors.cend(); ++it) {
-        updateMonitorWallpaper(it.key());
-    }
-}
-
-void DisplayWorker::updateMonitorWallpaper(Monitor *mon)
-{
-    QString wallpaper = m_displayInter->GetCurrentWorkspaceBackgroundForMonitor(mon->name());
-    if (isVideoFile(wallpaper)) {
-        wallpaper = resolveVideoThumbnail(wallpaper, mon);
-    }
-    mon->setWallpaper(wallpaper);
 }
 
 void DisplayWorker::updateWallpaperFromWayland()
@@ -598,39 +473,6 @@ void DisplayWorker::onBrightnessChanged(ColorControl *colorControl, double brigh
             return;
         }
     }
-}
-
-void DisplayWorker::onMonitorsBrightnessChanged(const BrightnessMap &brightness)
-{
-    if (brightness.isEmpty())
-        return;
-
-    for (auto it = m_monitors.begin(); it != m_monitors.end(); ++it) {
-        it.key()->setBrightness(brightness[it.key()->name()]);
-    }
-}
-
-void DisplayWorker::onGetScaleFinished(QDBusPendingCallWatcher *w)
-{
-    QDBusPendingReply<double> reply = w->reply();
-
-    m_model->setUIScale(reply);
-
-    w->deleteLater();
-}
-
-void DisplayWorker::onGetScreenScalesFinished(QDBusPendingCallWatcher *w)
-{
-    QDBusPendingReply<QMap<QString, double>> reply = w->reply();
-    QMap<QString, double> rmap = reply;
-
-    for (auto &m : m_model->monitorList()) {
-        if (rmap.find(m->name()) != rmap.end()) {
-            m->setScale(rmap.value(m->name()) < 1.0 ? m_model->uiScale() : rmap.value(m->name()));
-        }
-    }
-
-    w->deleteLater();
 }
 
 void DisplayWorker::onOutputManagerActive()
@@ -841,7 +683,7 @@ constexpr static int dccRotate2wl(int dccRotate)
 void DisplayWorker::setMonitorRotate(Monitor *mon, const quint16 rotate)
 {
     m_model->setmodeChanging(true);
-    if (isTreeland()) {
+    {
         auto *opCfg = m_outputMgr ? m_outputMgr->createConfiguration() : nullptr;
         if (!opCfg)
             return;
@@ -857,22 +699,13 @@ void DisplayWorker::setMonitorRotate(Monitor *mon, const quint16 rotate)
             }
         }
         opCfg->apply();
-    } else {
-        if (m_model->displayMode() == MERGE_MODE) {
-            for (auto *m : m_monitors) {
-                m->SetRotation(rotate).waitForFinished();
-            }
-        } else {
-            MonitorDBusProxy *inter = m_monitors.value(mon);
-            inter->SetRotation(rotate).waitForFinished();
-        }
     }
 }
 #endif
 
 void DisplayWorker::setPrimary(const QString &name)
 {
-    if (isTreeland()) {
+    {
         if (m_treelandOutputMgr) {
             // Resolve the monitor name to an OutputHead, then to a uuid.
             struct zwlr_output_head_v1 *head = nullptr;
@@ -896,14 +729,12 @@ void DisplayWorker::setPrimary(const QString &name)
             m_pendingPrimaryName.clear();
             m_treelandOutputMgr->setPrimaryOutput(uuid);
         }
-    } else {
-        m_displayInter->SetPrimary(name);
     }
 }
 
 void DisplayWorker::setMonitorEnable(Monitor *monitor, const bool enable)
 {
-    if (isTreeland()) {
+    {
         auto *opCfg = m_outputMgr ? m_outputMgr->createConfiguration() : nullptr;
         if (!opCfg)
             return;
@@ -931,108 +762,60 @@ void DisplayWorker::setMonitorEnable(Monitor *monitor, const bool enable)
             }
         }
         opCfg->apply();
-    } else {
-        MonitorDBusProxy *inter = m_monitors.value(monitor);
-        inter->Enable(enable).waitForFinished();
-        applyChanges();
     }
 }
 
 void DisplayWorker::applyChanges()
 {
-    if (!m_timer->isActive()) {
-        m_timer->start();
-    }
+    // Treeland applies every change immediately; the debounce+save timer was
+    // only needed for the X11 daemon backend.
 }
 
 void DisplayWorker::setColorTemperatureEnabled(bool enabled)
 {
-    if (isTreeland()) {
+    {
         uint32_t temp = enabled ? toColorTemp(m_model->colorTemperature()) : toColorTemp(m_defaultMode);
         for (auto it(m_control_monitors.cbegin()); it != m_control_monitors.cend(); ++it) {
             if (it.value().control)
                 it.value().control->setColorTemperature(temp);
         }
-    } else {
-        m_displayInter->setColorTemperatureEnabled(enabled);
     }
 }
 
 void DisplayWorker::setColorTemperature(int pos)
 {
-    if (isTreeland()) {
+    {
         uint32_t temp = toColorTemp(pos);
         for (auto it(m_control_monitors.cbegin()); it != m_control_monitors.cend(); ++it) {
             if (it.value().control) {
                 it.value().control->setColorTemperature(temp);
             }
         }
-    } else {
-        m_displayInter->SetColorTemperature(toColorTemp(pos)).waitForFinished();
     }
 }
 
 void DisplayWorker::SetMethodAdjustCCT(int mode)
 {
-    if (isTreeland()) {
-        qCDebug(DdcDisplayWorker) << "==treeland==" << "SetMethodAdjustCCT:" << mode;
-    } else {
-        m_displayInter->SetMethodAdjustCCT(mode);
-    }
+    qCDebug(DdcDisplayWorker) << "==treeland==" << "SetMethodAdjustCCT:" << mode;
 }
 
 void DisplayWorker::setCustomColorTempTimePeriod(const QString &timePeriod)
 {
-    m_displayInter->SetCustomColorTempTimePeriod(timePeriod);
+    // TODO: Treeland has no equivalent to the daemon's custom CCT schedule.
+    Q_UNUSED(timePeriod)
 }
 
 void DisplayWorker::setCurrentFillMode(Monitor *mon, const QString fillMode)
 {
-    if (isTreeland()) {
-        // TODO: support treeland
-    } else {
-        MonitorDBusProxy *inter = m_monitors.value(mon);
-        Q_ASSERT(inter);
-        inter->setCurrentFillMode(fillMode);
-    }
-}
-
-void DisplayWorker::backupConfig()
-{
-    m_displayConfig = m_displayInter->GetConfig();
-}
-
-void DisplayWorker::clearBackup()
-{
-    m_displayConfig.clear();
-}
-
-void DisplayWorker::resetBackup()
-{
-    // TODO: can't use in treeland
-    if (!m_displayConfig.isEmpty()) {
-
-        QJsonDocument doc = QJsonDocument::fromJson(m_displayConfig.toLatin1());
-        QJsonObject jsonObj = doc.object();
-
-        QDateTime time = QDateTime::currentDateTime();
-        int offset = time.offsetFromUtc() / 60;
-        bool negative = offset < 0;
-        if (negative)
-            offset = -offset;
-
-        jsonObj.insert("UpdateAt", QString("%1%2%3:%4").arg(time.toString("yyyy-MM-ddThh:mm:ss.zzz000000")).arg(negative ? '-' : '+').arg(offset / 60, 2, 10, QChar('0')).arg(offset % 60, 2, 10, QChar('0')));
-        doc.setObject(jsonObj);
-
-        m_displayInter->SetConfig(doc.toJson(QJsonDocument::Compact));
-        clearBackup();
-    }
+    // TODO: support treeland fill mode
+    Q_UNUSED(mon)
+    Q_UNUSED(fillMode)
 }
 
 void DisplayWorker::setMonitorResolution(Monitor *mon, const int mode)
 {
     m_model->setmodeChanging(true);
-    if (isTreeland()) {
+    {
         auto *opCfg = m_outputMgr ? m_outputMgr->createConfiguration() : nullptr;
         if (!opCfg)
             return;
@@ -1057,10 +840,6 @@ void DisplayWorker::setMonitorResolution(Monitor *mon, const int mode)
             }
         }
         opCfg->apply();
-    } else {
-        MonitorDBusProxy *inter = m_monitors.value(mon);
-        if (inter)
-            inter->SetMode(static_cast<uint>(mode)).waitForFinished();
     }
 }
 
@@ -1069,7 +848,7 @@ void DisplayWorker::setMonitorBrightness(Monitor *mon, const double brightness)
     if (!mon || !qIsFinite(brightness))
         return;
     const double boundedBrightness = qBound(m_model->minimumBrightnessScale(), brightness, 1.0);
-    if (isTreeland()) {
+    {
 #if GAMMA_SUPPORT
         auto *gammaEffect = m_wl_gammaEffects->value(mon);
         auto *gammaConfig = m_wl_gammaConfig->value(mon);
@@ -1084,8 +863,6 @@ void DisplayWorker::setMonitorBrightness(Monitor *mon, const double brightness)
             }
         }
 #endif
-    } else {
-        m_displayInter->SetAndSaveBrightness(mon->name(), boundedBrightness).waitForFinished();
     }
 }
 
@@ -1099,7 +876,7 @@ void DisplayWorker::updateMonitorPosition(const QHash<Monitor *, QPair<int, int>
 
 void DisplayWorker::setMonitorPosition(const QHash<Monitor *, QPair<int, int>> monitorPosition)
 {
-    if (isTreeland()) {
+    {
         auto *opCfg = m_outputMgr ? m_outputMgr->createConfiguration() : nullptr;
         if (!opCfg) {
             return;
@@ -1118,13 +895,6 @@ void DisplayWorker::setMonitorPosition(const QHash<Monitor *, QPair<int, int>> m
         connect(opCfg, &OutputConfiguration::failed, opCfg, &QObject::deleteLater);
         connect(opCfg, &OutputConfiguration::canceled, opCfg, &QObject::deleteLater);
         opCfg->apply();
-    } else {
-        for (auto it(monitorPosition.cbegin()); it != monitorPosition.cend(); ++it) {
-            MonitorDBusProxy *inter = m_monitors.value(it.key());
-            Q_ASSERT(inter);
-            inter->SetPosition(static_cast<short>(it.value().first), static_cast<short>(it.value().second)).waitForFinished();
-        }
-        applyChanges();
     }
 }
 
@@ -1135,7 +905,7 @@ void DisplayWorker::setUiScale(const double value)
     if (rv < 0)
         rv = m_model->uiScale();
 
-    if (isTreeland()) {
+    {
         auto *opCfg = m_outputMgr ? m_outputMgr->createConfiguration() : nullptr;
         if (!opCfg) {
             return;
@@ -1155,18 +925,6 @@ void DisplayWorker::setUiScale(const double value)
         connect(opCfg, &OutputConfiguration::failed, opCfg, &QObject::deleteLater);
         connect(opCfg, &OutputConfiguration::canceled, opCfg, &QObject::deleteLater);
         opCfg->apply();
-    } else {
-        for (auto &mm : m_model->monitorList()) {
-            mm->setScale(-1);
-        }
-        QDBusPendingCall call = m_displayInter->SetScaleFactor(rv);
-
-        QDBusPendingCallWatcher *watcher = new QDBusPendingCallWatcher(call, this);
-        watcher->waitForFinished();
-        if (!watcher->isError()) {
-            m_model->setUIScale(rv);
-        }
-        watcher->deleteLater();
     }
 }
 
@@ -1176,7 +934,7 @@ void DisplayWorker::setIndividualScaling(Monitor *m, const double scaling)
         return;
     }
 
-    if (isTreeland()) {
+    {
         auto *opCfg = m_outputMgr ? m_outputMgr->createConfiguration() : nullptr;
         if (!opCfg) {
             return;
@@ -1195,117 +953,7 @@ void DisplayWorker::setIndividualScaling(Monitor *m, const double scaling)
         connect(opCfg, &OutputConfiguration::failed, opCfg, &QObject::deleteLater);
         connect(opCfg, &OutputConfiguration::canceled, opCfg, &QObject::deleteLater);
         opCfg->apply();
-    } else {
-        m->setScale(scaling);
-        QMap<QString, double> scalemap;
-        for (Monitor *m : m_model->monitorList()) {
-            scalemap[m->name()] = m_model->monitorScale(m);
-        }
-        m_displayInter->SetScreenScaleFactors(scalemap);
     }
-}
-
-void DisplayWorker::monitorAdded(const QString &path)
-{
-    MonitorDBusProxy *inter = new MonitorDBusProxy(path, this);
-    Monitor *mon = new Monitor(this);
-
-    connect(inter, &MonitorDBusProxy::XChanged, mon, &Monitor::setX);
-    connect(inter, &MonitorDBusProxy::YChanged, mon, &Monitor::setY);
-    connect(inter, &MonitorDBusProxy::WidthChanged, mon, &Monitor::setW);
-    connect(inter, &MonitorDBusProxy::HeightChanged, mon, &Monitor::setH);
-    connect(inter, &MonitorDBusProxy::MmWidthChanged, mon, &Monitor::setMmWidth);
-    connect(inter, &MonitorDBusProxy::MmHeightChanged, mon, &Monitor::setMmHeight);
-    connect(inter, &MonitorDBusProxy::RotationChanged, mon, &Monitor::setRotate);
-    connect(inter, &MonitorDBusProxy::NameChanged, mon, &Monitor::setName);
-    connect(inter, &MonitorDBusProxy::CurrentModeChanged, this, [=](Resolution value) {
-        mon->setCurrentMode(value);
-        mon->setModeList(inter->modes());
-    });
-    connect(inter, &MonitorDBusProxy::BestModeChanged, mon, &Monitor::setBestMode);
-    connect(inter, &MonitorDBusProxy::CurrentModeChanged, this, [=](Resolution value) {
-        if (value.id() == 0) {
-            return;
-        }
-        auto maxWScale = value.width() / 1024.0;
-        auto maxHScale = value.height() / 768.0;
-        auto maxScale = maxWScale < maxHScale ? maxWScale : maxHScale;
-        if ((m_model->uiScale() - maxScale) > 0.01 && maxScale >= 1.0) {
-            m_currentScale = 1.0;
-            for (int idx = 0; idx * 0.25 + 1.0 <= maxScale; ++idx) {
-                m_currentScale = idx * 0.25 + 1.0;
-            }
-            m_updateScale = true;
-        }
-    });
-
-    connect(inter, &MonitorDBusProxy::ModesChanged, mon, &Monitor::setModeList);
-    connect(inter, &MonitorDBusProxy::RotationsChanged, mon, &Monitor::setRotateList);
-    connect(inter, &MonitorDBusProxy::EnabledChanged, mon, &Monitor::setMonitorEnable);
-    connect(inter, &MonitorDBusProxy::CurrentRotateModeChanged, mon, &Monitor::setCurrentRotateMode);
-    connect(inter, &MonitorDBusProxy::AvailableFillModesChanged, mon, &Monitor::setAvailableFillModes);
-    connect(inter, &MonitorDBusProxy::CurrentFillModeChanged, mon, &Monitor::setCurrentFillMode);
-    connect(this, &DisplayWorker::requestUpdateModeList, this, [=] {
-        mon->setModeList(inter->modes());
-    });
-
-    // NOTE: DO NOT using async dbus call. because we need to have a unique name to distinguish each monitor
-    mon->setName(inter->name());
-    mon->setManufacturer(inter->manufacturer());
-    mon->setModel(inter->model());
-    QDBusReply<bool> reply = m_displayInter->CanSetBrightnessSync(inter->name());
-    mon->setCanBrightness(reply.value());
-    mon->setMonitorEnable(inter->enabled());
-    mon->setCurrentRotateMode(inter->currentRotateMode());
-    mon->setMonitorEnable(inter->enabled());
-    mon->setCurrentFillMode(inter->currentFillMode());
-    mon->setAvailableFillModes(inter->availableFillModes());
-    mon->setPath(path);
-    mon->setX(inter->x());
-    mon->setY(inter->y());
-    mon->setW(inter->width());
-    mon->setH(inter->height());
-    mon->setRotate(inter->rotation());
-    mon->setCurrentMode(inter->currentMode());
-    mon->setBestMode(inter->bestMode());
-    mon->setModeList(inter->modes());
-    if (m_model->isRefreshRateEnable() == false) {
-        for (auto resolutionModel : mon->modeList()) {
-            if (qFuzzyCompare(resolutionModel.rate(), 0.0) == false) {
-                m_model->setRefreshRateEnable(true);
-            }
-        }
-    }
-    mon->setRotateList(inter->rotations());
-    mon->setMmWidth(inter->mmWidth());
-    mon->setMmHeight(inter->mmHeight());
-
-    if (!m_model->brightnessMap().isEmpty()) {
-        mon->setBrightness(m_model->brightnessMap()[mon->name()]);
-    }
-    updateMonitorWallpaper(mon);
-    m_model->monitorAdded(mon);
-    m_monitors.insert(mon, inter);
-}
-
-void DisplayWorker::monitorRemoved(const QString &path)
-{
-    Monitor *monitor = nullptr;
-    for (auto it(m_monitors.cbegin()); it != m_monitors.cend(); ++it) {
-        if (it.key()->path() == path) {
-            monitor = it.key();
-            break;
-        }
-    }
-    if (!monitor)
-        return;
-
-    m_model->monitorRemoved(monitor);
-
-    m_monitors[monitor]->deleteLater();
-    m_monitors.remove(monitor);
-
-    monitor->deleteLater();
 }
 
 static inline Resolution createResolutionFromMode(OutputMode *mode)
@@ -1594,57 +1242,27 @@ QString DisplayWorker::uuidToMonitorName(const QString &uuid) const
 
 void DisplayWorker::setAmbientLightAdjustBrightness(bool able)
 {
-    m_displayInter->setAmbientLightAdjustBrightness(able);
-}
-
-void DisplayWorker::initAutoBacklight()
-{
-    if (!m_displayInter)
-        return;
-
-    // 读取自动亮度支持状态
-    bool supported = m_displayInter->autoBrightnessSupported();
-    m_model->setAutoBacklightSupported(supported);
-
-    // 读取自动亮度启用状态
-    bool enabled = m_displayInter->autoBrightnessEnabled();
-    m_model->setAutoBacklightEnabled(enabled);
-
-    // 获取内置屏幕名称
-    QString builtinName = m_displayInter->GetBuiltinMonitorName();
-    if (!builtinName.isEmpty()) {
-        m_model->setBuiltinMonitorName(builtinName);
-    }
-
-    // 连接信号
-    connect(m_displayInter, &DisplayDBusProxy::AutoBrightnessSupportedChanged, m_model, &DisplayModel::setAutoBacklightSupported);
-    connect(m_displayInter, &DisplayDBusProxy::AutoBrightnessEnabledChanged, m_model, &DisplayModel::setAutoBacklightEnabled);
-    connect(m_model, &DisplayModel::requestSetAutoBacklightEnable, this, &DisplayWorker::setAutoBacklightEnabled);
+    // TODO: Treeland has no ambient-light brightness adjustment API yet.
+    Q_UNUSED(able)
 }
 
 void DisplayWorker::setAutoBacklightEnabled(const bool value)
 {
-    if (!m_displayInter)
-        return;
-
-    QDBusPendingReply<> reply = m_displayInter->SetAutoBrightnessEnabled(value);
-    reply.waitForFinished();
-    if (reply.isError()) {
-        qCWarning(DdcDisplayWorker) << "Set auto brightness enabled failed, error: " << reply.error().message();
-    } else {
-        qCInfo(DdcDisplayWorker) << "Set `AutoBrightnessEnabled`, value: " << value;
-    }
+    // TODO: Treeland has no auto-brightness API yet.
+    Q_UNUSED(value)
 }
 
 void DisplayWorker::setTouchScreenAssociation(const QString &monitor, const QString &touchscreenUUID)
 {
-    m_displayInter->AssociateTouch(monitor, touchscreenUUID);
+    // TODO: Treeland has no touchscreen association API yet.
+    Q_UNUSED(monitor)
+    Q_UNUSED(touchscreenUUID)
 }
 
 void DisplayWorker::setMonitorResolutionBySize(Monitor *mon, const int width, const int height)
 {
     m_model->setmodeChanging(true);
-    if (isTreeland()) {
+    {
         auto *opCfg = m_outputMgr ? m_outputMgr->createConfiguration() : nullptr;
         if (!opCfg)
             return;
@@ -1659,51 +1277,18 @@ void DisplayWorker::setMonitorResolutionBySize(Monitor *mon, const int width, co
                 cfgHead->setCustomMode({ width, height }, mon->currentMode().rate());
         }
         opCfg->apply();
-    } else {
-        MonitorDBusProxy *inter = m_monitors.value(mon);
-        Q_ASSERT(inter);
-
-        QDBusPendingCall call = inter->SetModeBySize(static_cast<ushort>(width), static_cast<ushort>(height));
-        QDBusPendingCallWatcher *watcher = new QDBusPendingCallWatcher(call, this);
-        connect(watcher, &QDBusPendingCallWatcher::finished, this, [=] {
-            if (call.isError()) {
-                qCDebug(DdcDisplayWorker) << call.error().message();
-            }
-            watcher->deleteLater();
-        });
-        watcher->waitForFinished();
     }
 }
 
 void DisplayWorker::setConcatScreenMode(bool enable)
 {
-    if (isTreeland()) {
-        return;
-    }
-
-    qCDebug(DdcDisplayWorker) << "[ConcatScreen] setConcatScreenMode" << enable;
-    QDBusPendingReply<> reply = m_displayInter->SetConcatScreen(enable);
-    QDBusPendingCallWatcher *watcher = new QDBusPendingCallWatcher(reply, this);
-    connect(watcher, &QDBusPendingCallWatcher::finished, this, [this, enable](QDBusPendingCallWatcher *w) {
-        QDBusPendingReply<> r = *w;
-        if (r.isError()) {
-            qCWarning(DdcDisplayWorker) << "[ConcatScreen] setConcatScreenMode failed:" << r.error().message();
-            m_model->setIsConcatScreenMode(m_displayInter->isConcatScreenEnabled());
-        } else {
-            m_model->setIsConcatScreenMode(enable);
-        }
-        w->deleteLater();
-    });
+    // TODO: Treeland uses output groups (merge mode) instead of the X11 concat screen.
+    Q_UNUSED(enable)
 }
 
 void DisplayWorker::updateConcatScreenMode()
 {
-    if (isTreeland()) {
-        return;
-    }
-
-    qCDebug(DdcDisplayWorker) << "[ConcatScreen] updateConcatScreenMode via DBus property";
-    m_model->setIsConcatScreenMode(m_displayInter->isConcatScreenEnabled());
+    // TODO: Treeland uses output groups (merge mode) instead of the X11 concat screen.
 }
 
 QString DisplayWorker::resolveVideoThumbnail(const QString &videoPath, Monitor *monitor)
