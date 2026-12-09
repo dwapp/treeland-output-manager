@@ -10,9 +10,6 @@
 #include <QDebug>
 
 #include "monitor.h"
-#include "types/brightnessmap.h"
-#include "types/touchscreeninfolist_v2.h"
-#include "types/touchscreenmap.h"
 
 // The old CUSTOM/MERGE/EXTEND/SINGLE display-mode constants were removed with
 // the COSMIC interaction model: the compositor is always in extension mode,
@@ -72,15 +69,6 @@ public:
     inline QString builtinMonitorName() const { return m_builtinMonitorName; }
     void setBuiltinMonitorName(const QString &name);
 
-    inline BrightnessMap brightnessMap() const { return m_brightnessMap; }
-    void setBrightnessMap(const BrightnessMap &brightnessMap);
-
-    inline TouchscreenInfoList_V2 touchscreenList() const { return m_touchscreenList; }
-    void setTouchscreenList(const TouchscreenInfoList_V2 &touchscreenList);
-
-    inline TouchscreenMap touchMap() const { return m_touchMap; }
-    void setTouchMap(const TouchscreenMap &touchMap);
-
     inline bool allowEnableMultiScaleRatio() { return m_allowEnableMultiScaleRatio; }
     void setAllowEnableMultiScaleRatio(bool allowEnableMultiScaleRatio);
 
@@ -126,8 +114,6 @@ Q_SIGNALS:
     void autoBacklightEnabledChanged(bool enabled) const;
     void builtinMonitorNameChanged(const QString &name) const;
     void requestSetAutoBacklightEnable(bool enabled) const;
-    void touchscreenListChanged() const;
-    void touchscreenMapChanged() const;
     void maxBacklightBrightnessChanged(uint value);
     void adjustCCTmodeChanged(int mode);
     void colorTemperatureEnabledChanged(const bool enabled);
@@ -176,9 +162,6 @@ private:
     bool m_allowEnableMultiScaleRatio;
     bool m_resolutionRefreshEnable;
     bool m_brightnessEnable;
-    BrightnessMap m_brightnessMap;
-    TouchscreenInfoList_V2 m_touchscreenList;
-    TouchscreenMap m_touchMap;
     uint m_maxBacklightBrightness {0};
     bool m_allSupportFillModes;
     bool m_monitorModeChanging; // 配置修改中,仅控制中心修改时才处理自动拼接

@@ -113,34 +113,6 @@ void DisplayModel::setAutoLightAdjustIsValid(bool ala)
     Q_EMIT autoLightAdjustVaildChanged(ala);
 }
 
-void DisplayModel::setBrightnessMap(const BrightnessMap &brightnessMap)
-{
-    if (brightnessMap == m_brightnessMap)
-        return;
-
-    m_brightnessMap = brightnessMap;
-}
-
-void DisplayModel::setTouchscreenList(const TouchscreenInfoList_V2 &touchscreenList)
-{
-    if (touchscreenList == m_touchscreenList)
-        return;
-
-    m_touchscreenList = touchscreenList;
-
-    Q_EMIT touchscreenListChanged();
-}
-
-void DisplayModel::setTouchMap(const TouchscreenMap &touchMap)
-{
-    if (touchMap == m_touchMap)
-        return;
-
-    m_touchMap = touchMap;
-
-    Q_EMIT touchscreenMapChanged();
-}
-
 void DisplayModel::setAutoLightAdjust(bool ala)
 {
     if (ala == m_isAutoLightAdjust)
