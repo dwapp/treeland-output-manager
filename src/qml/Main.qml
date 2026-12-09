@@ -428,7 +428,7 @@ ApplicationWindow {
                         }
                     }
 
-                    // ===== 画布下方：提示 + 识别屏幕 =====
+                    // ===== 画布下方：提示 =====
                     RowLayout {
                         Layout.fillWidth: true
                         Layout.leftMargin: root.pageMargin
@@ -442,17 +442,6 @@ ApplicationWindow {
                             color: palette.text
                             opacity: 0.6
                             Layout.fillWidth: true
-                        }
-                        Text {
-                            id: identifyButton
-                            text: qsTr("Identify")
-                            font.pixelSize: 13
-                            color: root.accent
-                            MouseArea {
-                                anchors.fill: parent
-                                cursorShape: Qt.PointingHandCursor
-                                onClicked: identifyDialog.open()
-                            }
                         }
                     }
 
@@ -723,49 +712,6 @@ ApplicationWindow {
 
                     Item { Layout.preferredHeight: 16 }
                 }
-            }
-        }
-    }
-
-    // ================= 识别屏幕弹窗 =================
-    Popup {
-        id: identifyDialog
-        modal: true
-        anchors.centerIn: parent
-        width: 220
-        padding: 20
-
-        ColumnLayout {
-            spacing: 12
-            Text {
-                text: qsTr("Identify Screens")
-                font.pixelSize: 15
-                font.bold: true
-                color: palette.text
-            }
-            Repeater {
-                model: displayModule.virtualScreens
-                delegate: Rectangle {
-                    Layout.fillWidth: true
-                    implicitHeight: 36
-                    radius: 8
-                    color: palette.base
-                    border.color: root.accent
-                    border.width: 1
-                    Text {
-                        anchors.centerIn: parent
-                        text: modelData.name
-                        font.pixelSize: 14
-                        font.bold: true
-                        color: palette.text
-                    }
-                }
-            }
-            Button {
-                Layout.fillWidth: true
-                implicitHeight: 40
-                text: qsTr("Close")
-                onClicked: identifyDialog.close()
             }
         }
     }
